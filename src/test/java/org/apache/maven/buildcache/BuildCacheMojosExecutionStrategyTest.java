@@ -259,7 +259,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
             when(cacheConfig.initialize()).thenReturn(CacheState.INITIALIZED);
             when(lifecyclePhasesHelper.isLaterPhaseThanClean("compile")).thenReturn(true);
-            when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(true));
+            when(cacheController.restoreProjectArtifacts(any(), anyBoolean())).thenReturn(restorationReport(true));
         }
 
         @Test
@@ -321,7 +321,7 @@ class BuildCacheMojosExecutionStrategyTest {
         @Test
         void failedArtifactRestoreIsRestoreFailedAndBuilds() throws Exception {
             lookupReturns(CacheResult.success(cachedBuild(CacheSource.LOCAL), context()));
-            when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(false));
+            when(cacheController.restoreProjectArtifacts(any(), anyBoolean())).thenReturn(restorationReport(false));
 
             strategy.execute(mojoExecutions, session, runner);
 
