@@ -21,11 +21,13 @@ package org.apache.maven.buildcache.its.output;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
 import org.apache.maven.buildcache.its.ReferenceProjectBootstrap;
 import org.apache.maven.it.Verifier;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -89,12 +91,12 @@ class MaxLocalBuildsCachedTest {
         Path cacheDir = Paths.get(verifier.getBasedir()).getParent().resolve("target/build-cache");
         if (Files.exists(cacheDir)) {
             long buildInfoCount;
-            try (java.util.stream.Stream<Path> walk = Files.walk(cacheDir)) {
+            try (Stream<Path> walk = Files.walk(cacheDir)) {
                 buildInfoCount = walk.filter(p -> p.getFileName().toString().equals("buildinfo.xml"))
                         .count();
             }
             // Allow for up to maxBuildsCached (2) entries
-            org.junit.jupiter.api.Assertions.assertTrue(
+            Assertions.assertTrue(
                     buildInfoCount <= 2,
                     "Expected at most 2 buildinfo.xml files in cache (maxBuildsCached=2), " + "found: "
                             + buildInfoCount);

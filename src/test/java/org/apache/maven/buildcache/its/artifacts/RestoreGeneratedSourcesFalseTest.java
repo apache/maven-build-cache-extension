@@ -21,6 +21,7 @@ package org.apache.maven.buildcache.its.artifacts;
 import java.io.IOException;
 
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
+import org.apache.maven.buildcache.util.LogFileUtils;
 import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
 import org.junit.jupiter.api.Assertions;
@@ -58,8 +59,7 @@ class RestoreGeneratedSourcesFalseTest {
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog(CACHE_HIT);
         Assertions.assertNull(
-                org.apache.maven.buildcache.util.LogFileUtils.findFirstLineContainingTextsInLogs(
-                        verifier, "Local build was not found by checksum"),
+                LogFileUtils.findFirstLineContainingTextsInLogs(verifier, "Local build was not found by checksum"),
                 "restoreGeneratedSources=false must not invalidate the cache");
     }
 }

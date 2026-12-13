@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
@@ -88,7 +89,7 @@ class SnapshotVersionBumpWithChecksumFlagTest {
 
     private static void bumpVersionInProjectPoms(String basedir, String oldVersion, String newVersion)
             throws IOException {
-        try (java.util.stream.Stream<Path> walk = Files.walk(Paths.get(basedir))) {
+        try (Stream<Path> walk = Files.walk(Paths.get(basedir))) {
             walk.filter(p -> p.getFileName().toString().equals("pom.xml")).forEach(pom -> {
                 try {
                     String content = new String(Files.readAllBytes(pom), StandardCharsets.UTF_8);

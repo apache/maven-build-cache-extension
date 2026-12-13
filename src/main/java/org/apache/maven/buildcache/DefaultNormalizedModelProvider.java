@@ -84,7 +84,7 @@ public class DefaultNormalizedModelProvider implements NormalizedModelProvider {
 
         resultModel.setDependencies(normalizeDependencies(prototype.getDependencies()));
 
-        org.apache.maven.model.Build protoBuild = prototype.getBuild();
+        Build protoBuild = prototype.getBuild();
         if (protoBuild == null) {
             return resultModel;
         }

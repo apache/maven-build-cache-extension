@@ -27,6 +27,7 @@ import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
 import org.apache.maven.buildcache.its.ReferenceProjectBootstrap;
 import org.apache.maven.it.Verifier;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -90,7 +91,7 @@ class CacheSourceTrackingTest {
         if (buildInfoPath != null && Files.exists(buildInfoPath)) {
             String buildInfo = new String(Files.readAllBytes(buildInfoPath), StandardCharsets.UTF_8);
             // The buildinfo.xml should mention the cache source (LOCAL or similar)
-            org.junit.jupiter.api.Assertions.assertTrue(
+            Assertions.assertTrue(
                     buildInfo.contains("build") || buildInfo.contains("cache"),
                     "buildinfo.xml should contain cache metadata. Path: " + buildInfoPath);
         }
