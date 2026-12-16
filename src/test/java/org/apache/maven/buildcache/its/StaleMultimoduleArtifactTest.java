@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
@@ -74,7 +75,7 @@ class StaleMultimoduleArtifactTest {
         Files.write(sourceFile, content.replace("Version A", "Version B").getBytes(StandardCharsets.UTF_8));
 
         // Backdate the class file to simulate stale artifact from previous build
-        FileTime oldTime = FileTime.from(Instant.now().minusSeconds(3600)); // 1 hour ago
+        FileTime oldTime = FileTime.from(Instant.now().minus(1, ChronoUnit.HOURS));
         Files.setLastModifiedTime(module1Class, oldTime);
 
         // Build without clean (simulates developer workflow)
