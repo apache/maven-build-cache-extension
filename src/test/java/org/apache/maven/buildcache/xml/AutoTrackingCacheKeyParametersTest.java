@@ -92,6 +92,7 @@ class AutoTrackingCacheKeyParametersTest {
             "failOnError",
             "failOnWarning",
             "forceJavacCompilerUse",
+            "compilerId",
             "staleMillis",
             "useIncrementalCompilation"
         }) {
@@ -99,6 +100,14 @@ class AutoTrackingCacheKeyParametersTest {
                     cacheKeyParameters.contains(parameterName),
                     "Should include '" + parameterName + "' because changing it can cause a cache miss");
         }
+
+        GoalParameterDefinition testCompileGoal = definition.getGoal("testCompile");
+        assertNotNull(testCompileGoal, "testCompile goal should exist");
+        ParameterDefinition testCompilerId = testCompileGoal.getParameter("compilerId");
+        assertNotNull(testCompilerId, "testCompile should define 'compilerId'");
+        assertTrue(
+                testCompilerId.isCacheKey(),
+                "testCompile 'compilerId' should be a cache key because it selects the compiler implementation");
     }
 
     @Test
