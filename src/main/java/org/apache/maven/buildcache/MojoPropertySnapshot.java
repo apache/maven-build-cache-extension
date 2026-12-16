@@ -71,7 +71,10 @@ final class MojoPropertySnapshot {
                     // addProperty converts values to strings now, before mutable lists can be changed by the mojo.
                     CacheUtils.addProperty(execution, propertyName, value, baseDirPath, tracked);
                 } else {
-                    LOGGER.warn("Cannot find a Mojo parameter '{}' to read for Mojo {}.", propertyName, mojoExecution);
+                    LOGGER.warn(
+                            "Cannot find a Mojo parameter '{}' to read for Mojo {}. This parameter should be ignored.",
+                            propertyName,
+                            mojoExecution);
                 }
             } catch (IllegalAccessException | InvocationTargetException e) {
                 LOGGER.info("Cannot get property {} value from {}: {}", propertyName, mojo, e.getMessage());
