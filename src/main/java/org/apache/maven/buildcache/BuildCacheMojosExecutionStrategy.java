@@ -536,7 +536,8 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             MavenSession session,
             MojoExecution mojoExecution,
             Mojo mojo,
-            CompletedExecution completedExecution) {
+            CompletedExecution completedExecution)
+            throws LifecycleExecutionException {
         List<TrackedProperty> tracked = cacheConfig.getTrackedProperties(mojoExecution);
 
         if (mojoExecution.getPlugin() != null) {
@@ -562,6 +563,10 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
                     value = CacheUtils.interpolateExpression(trackedProperty.getExpression(), session, mojoExecution);
                 } else {
                     value = MojoPropertySnapshot.readProperty(propertyName, mojo);
+                    if (value == null && !MojoPropertySnapshot.hasProperty(propertyName, mojo)) {
+                        throw new LifecycleExecutionException(
+                                MojoPropertySnapshot.unreadableTrackedParameterMessage(propertyName, mojoExecution));
+                    }
                 }
                 Path baseDirPath = project.getBasedir().toPath();
                 currentValue = CacheUtils.normalizeValue(value, baseDirPath);

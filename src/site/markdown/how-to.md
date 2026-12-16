@@ -210,6 +210,60 @@ from `plugin-parameters/maven-compiler-plugin.xml`:
 This configuration in your `.mvn/maven-build-cache-config.xml` file replaces the built-in defaults. You can also define
 reconciliation configurations for plugins that don't have built-in defaults using the same syntax.
 
+### Build fails because a tracked plugin parameter cannot be read
+
+The build cache compares the value of every tracked plugin parameter with the value stored in the cache. It reads that
+value from the plugin's field or getter of the same name. When a plugin version declares a tracked parameter but has
+neither, the cache cannot tell whether the value changed, so the build fails instead of risking a stale cache hit:
+
+```
+Cannot read tracked parameter 'release' of Mojo org.apache.maven.plugins:maven-compiler-plugin:...:compile {execution: default-compile}: the Mojo has no field or getter named 'release', ...
+```
+
+The parameter is tracked either because your `<reconcile>` configuration lists it or because it is one of the
+[default tracked parameters](#Default_Reconciliation_Behavior). Either way, you can fix the build without waiting for a
+new release of the extension, in one of two ways.
+
+**Stop tracking the parameter.** List the parameters you still want tracked for that plugin goal, and leave out the one
+that cannot be read. A `<reconcile>` entry for a plugin goal replaces the defaults for that goal entirely, so list every
+parameter you want to keep. The defaults are the parameters marked `<cache-key>true</cache-key>` in
+`plugin-parameters/{artifactId}.xml` inside the extension JAR. For example, to keep tracking `source`, `target` and
+`encoding` for the `compile` goal but stop tracking `release`:
+
+```xml
+<cache xmlns="http://maven.apache.org/BUILD-CACHE-CONFIG/1.2.0">
+    <executionControl>
+        <reconcile>
+            <plugins>
+                <plugin artifactId="maven-compiler-plugin" goal="compile">
+                    <reconciles>
+                        <reconcile propertyName="source"/>
+                        <reconcile propertyName="target"/>
+                        <reconcile propertyName="encoding"/>
+                    </reconciles>
+                </plugin>
+            </plugins>
+        </reconcile>
+    </executionControl>
+</cache>
+```
+
+**Track the value through an expression.** Give the parameter an `expression` attribute. The cache then evaluates the
+expression instead of reading the plugin's field. The expression sees project, session and user properties, such as
+`${maven.compiler.release}` or `${project.build.sourceEncoding}`, but not a value written directly in the plugin's
+`<configuration>`, so set the parameter through a property if you use this workaround:
+
+```xml
+<plugin artifactId="maven-compiler-plugin" goal="compile">
+    <reconciles>
+        <reconcile propertyName="source"/>
+        <reconcile propertyName="target"/>
+        <reconcile propertyName="encoding"/>
+        <reconcile propertyName="release" expression="${maven.compiler.release}"/>
+    </reconciles>
+</plugin>
+```
+
 ### Parameter Validation and Categorization
 
 The build cache extension includes a parameter validation system that categorizes plugin parameters and validates

@@ -62,7 +62,7 @@ public class MojoParametersListener implements MojoExecutionListener {
     private CacheState cacheState = DISABLED;
 
     @Override
-    public void beforeMojoExecution(MojoExecutionEvent event) {
+    public void beforeMojoExecution(MojoExecutionEvent event) throws MojoExecutionException {
         final String executionKey = CacheUtils.mojoExecutionKey(event.getExecution());
         LOGGER.debug(
                 "Starting mojo execution: {}, class: {}, cacheState: {}",
