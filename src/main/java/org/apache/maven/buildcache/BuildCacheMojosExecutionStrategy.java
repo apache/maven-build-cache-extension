@@ -100,8 +100,8 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             List<MojoExecution> mojoExecutions, MavenSession session, MojoExecutionRunner mojoExecutionRunner)
             throws LifecycleExecutionException {
 
+        final MavenProject project = session.getCurrentProject();
         try {
-            final MavenProject project = session.getCurrentProject();
             final Source source = getSource(mojoExecutions);
 
             // execute clean bound goals before restoring to not interfere/slowdown clean
@@ -238,6 +238,8 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             }
         } catch (MojoExecutionException e) {
             throw new LifecycleExecutionException(e.getMessage(), e);
+        } finally {
+            mojoListener.removeProjectExecutions(project);
         }
     }
 
