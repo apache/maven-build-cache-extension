@@ -491,13 +491,17 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             MavenSession session,
             MojoExecutionRunner mojoExecutionRunner,
             CacheConfig cacheConfig)
-            throws LifecycleExecutionException {
+            throws LifecycleExecutionException, MojoExecutionException {
         long createdTimestamp = System.currentTimeMillis();
         boolean consistent = true;
 
         if (!cacheConfig.getTrackedProperties(cacheCandidate).isEmpty()) {
             Mojo mojo = null;
+            mojoExecutionScope.enter();
             try {
+                mojoExecutionScope.seed(MavenProject.class, project);
+                mojoExecutionScope.seed(MojoExecution.class, cacheCandidate);
+
                 mojo = mavenPluginManager.getConfiguredMojo(Mojo.class, session, cacheCandidate);
                 final CompletedExecution completedExecution = cachedBuild.findMojoExecutionInfo(cacheCandidate);
                 final String fullGoalName = cacheCandidate.getMojoDescriptor().getFullGoalName();
@@ -523,6 +527,7 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             } catch (PluginContainerException | PluginConfigurationException e) {
                 throw new LifecycleExecutionException("Cannot get configured mojo", e);
             } finally {
+                mojoExecutionScope.exit();
                 if (mojo != null) {
                     mavenPluginManager.releaseMojo(mojo, cacheCandidate);
                 }
