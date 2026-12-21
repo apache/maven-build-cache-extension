@@ -39,7 +39,6 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -63,6 +62,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.maven.SessionScoped;
+import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.ArtifactHandler;
 import org.apache.maven.artifact.handler.manager.ArtifactHandlerManager;
 import org.apache.maven.buildcache.artifact.ArtifactRestorationReport;
@@ -611,8 +611,8 @@ public class CacheControllerImpl implements CacheController {
 
     /**
      * Whether the cache entry holds a restorable directory artifact for the given output directory. Directory
-     * outputs are stored as attached artifacts whose {@code filePath} is the directory relative to the project
-     * base (see {@link #attachDirIfNotEmpty}).
+     * outputs are stored as attached artifacts in the cache metadata whose {@code filePath} is the directory
+     * relative to the project base (see {@link #collectDirIfNotEmpty}).
      */
     private boolean coversDirectory(Build build, Path baseDir, Path directory) {
         final Path relative = baseDir.relativize(directory.toAbsolutePath());
@@ -694,6 +694,7 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final List<org.apache.maven.artifact.Artifact> cacheOnlyArtifacts = new ArrayList<>();
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -710,12 +711,18 @@ public class CacheControllerImpl implements CacheController {
             // Can be disabled with -Dmaven.build.cache.cacheCompile=false to reduce IO overhead
             final boolean cacheCompile = cacheConfig.isCacheCompile();
             if (cacheCompile) {
-                attachGeneratedSources(project, state, buildStartTime);
-                attachOutputs(project, state, buildStartTime);
+                collectGeneratedSources(project, state, buildStartTime, cacheOnlyArtifacts);
+                collectOutputs(project, state, buildStartTime, cacheOnlyArtifacts);
             }
 
-            final List<org.apache.maven.artifact.Artifact> attachedArtifacts =
-                    project.getAttachedArtifacts() != null ? project.getAttachedArtifacts() : Collections.emptyList();
+            // Combine project attached artifacts with internal cache-only output zips without mutating
+            // MavenProject#getAttachedArtifacts(), so reactor-end goals (e.g. deployAtEnd=true / installAtEnd=true)
+            // never publish internal mvn-cache-ext-*.zip archives.
+            final List<org.apache.maven.artifact.Artifact> attachedArtifacts = new ArrayList<>();
+            if (project.getAttachedArtifacts() != null) {
+                attachedArtifacts.addAll(project.getAttachedArtifacts());
+            }
+            attachedArtifacts.addAll(cacheOnlyArtifacts);
             final List<Artifact> attachedArtifactDtos = artifactDtos(attachedArtifacts, algorithm, project, state);
             // Always create artifact DTO - if package phase hasn't run, the file will be null
             // and restoration will safely skip it. This ensures all builds have an artifact DTO.
@@ -812,6 +819,7 @@ public class CacheControllerImpl implements CacheController {
                 LOGGER.error("Failed to clean cache due to unexpected error:", ex);
             }
         } finally {
+            cleanupTempArtifacts(cacheOnlyArtifacts);
             // Cleanup project state to free memory, but preserve stagingDirectory for restore
             // Note: stagingDirectory must persist until restoreStagedArtifacts() is called
             state.attachedResourcesPathsById.clear();
@@ -1205,16 +1213,40 @@ public class CacheControllerImpl implements CacheController {
         build.getDto().setScm(scm);
     }
 
-    private boolean zipAndAttachArtifact(MavenProject project, Path dir, String classifier, final String glob)
-            throws IOException {
+    private void cleanupTempArtifacts(List<org.apache.maven.artifact.Artifact> artifacts) {
+        for (org.apache.maven.artifact.Artifact artifact : artifacts) {
+            if (artifact.getFile() != null) {
+                try {
+                    Files.deleteIfExists(artifact.getFile().toPath());
+                } catch (IOException e) {
+                    LOGGER.debug("Failed to delete temporary cache artifact {}", artifact.getFile(), e);
+                }
+            }
+        }
+    }
+
+    private org.apache.maven.artifact.Artifact zipOutputArtifact(
+            MavenProject project, Path dir, String classifier, final String glob) throws IOException {
         Path temp = Files.createTempFile("maven-incremental-", project.getArtifactId());
         temp.toFile().deleteOnExit();
         boolean hasFile = CacheUtils.zip(
                 dir, temp, glob, cacheConfig.isPreservePermissions(), cacheConfig.isPreserveTimestamps());
-        if (hasFile) {
-            projectHelper.attachArtifact(project, "zip", classifier, temp.toFile());
+        if (!hasFile) {
+            Files.deleteIfExists(temp);
+            return null;
         }
-        return hasFile;
+        ArtifactHandler handler = artifactHandlerManager.getArtifactHandler("zip");
+        org.apache.maven.artifact.Artifact artifact = new DefaultArtifact(
+                project.getGroupId(),
+                project.getArtifactId(),
+                project.getVersion(),
+                project.getArtifact() != null ? project.getArtifact().getScope() : null,
+                "zip",
+                classifier,
+                handler);
+        artifact.setFile(temp.toFile());
+        artifact.setResolved(true);
+        return artifact;
     }
 
     private void restoreGeneratedSources(Artifact artifact, Path artifactFilePath, MavenProject project)
@@ -1230,29 +1262,35 @@ public class CacheControllerImpl implements CacheController {
     }
 
     // TODO: move to config
-    public void attachGeneratedSources(MavenProject project, ProjectCacheState state, long buildStartTime)
+    private void collectGeneratedSources(
+            MavenProject project,
+            ProjectCacheState state,
+            long buildStartTime,
+            List<org.apache.maven.artifact.Artifact> target)
             throws IOException {
         final Path targetDir = Paths.get(project.getBuild().getDirectory());
 
         final Path generatedSourcesDir = targetDir.resolve("generated-sources");
-        attachDirIfNotEmpty(
+        collectDirIfNotEmpty(
                 generatedSourcesDir,
                 targetDir,
                 project,
                 state,
                 OutputType.GENERATED_SOURCE,
                 DEFAULT_FILE_GLOB,
-                buildStartTime);
+                buildStartTime,
+                target);
 
         final Path generatedTestSourcesDir = targetDir.resolve("generated-test-sources");
-        attachDirIfNotEmpty(
+        collectDirIfNotEmpty(
                 generatedTestSourcesDir,
                 targetDir,
                 project,
                 state,
                 OutputType.GENERATED_SOURCE,
                 DEFAULT_FILE_GLOB,
-                buildStartTime);
+                buildStartTime,
+                target);
 
         Set<String> sourceRoots = new TreeSet<>();
         if (project.getCompileSourceRoots() != null) {
@@ -1268,40 +1306,54 @@ public class CacheControllerImpl implements CacheController {
                     && sourceRootPath.startsWith(targetDir)
                     && !(sourceRootPath.startsWith(generatedSourcesDir)
                             || sourceRootPath.startsWith(generatedTestSourcesDir))) { // dir within target
-                attachDirIfNotEmpty(
+                collectDirIfNotEmpty(
                         sourceRootPath,
                         targetDir,
                         project,
                         state,
                         OutputType.GENERATED_SOURCE,
                         DEFAULT_FILE_GLOB,
-                        buildStartTime);
+                        buildStartTime,
+                        target);
             }
         }
     }
 
-    private void attachOutputs(MavenProject project, ProjectCacheState state, long buildStartTime) throws IOException {
+    private void collectOutputs(
+            MavenProject project,
+            ProjectCacheState state,
+            long buildStartTime,
+            List<org.apache.maven.artifact.Artifact> target)
+            throws IOException {
         final List<DirName> attachedDirs = cacheConfig.getAttachedOutputs();
         for (DirName dir : attachedDirs) {
             final Path targetDir = Paths.get(project.getBuild().getDirectory());
             final Path outputDir = targetDir.resolve(dir.getValue());
             if (isPathInsideProject(project, outputDir)) {
-                attachDirIfNotEmpty(
-                        outputDir, targetDir, project, state, OutputType.EXTRA_OUTPUT, dir.getGlob(), buildStartTime);
+                collectDirIfNotEmpty(
+                        outputDir,
+                        targetDir,
+                        project,
+                        state,
+                        OutputType.EXTRA_OUTPUT,
+                        dir.getGlob(),
+                        buildStartTime,
+                        target);
             } else {
                 LOGGER.warn("Outside project output candidate directory discarded ({})", outputDir.normalize());
             }
         }
     }
 
-    private void attachDirIfNotEmpty(
+    private void collectDirIfNotEmpty(
             Path candidateSubDir,
             Path parentDir,
             MavenProject project,
             ProjectCacheState state,
             final OutputType attachedOutputType,
             final String glob,
-            final long buildStartTime)
+            final long buildStartTime,
+            final List<org.apache.maven.artifact.Artifact> target)
             throws IOException {
         if (Files.isDirectory(candidateSubDir) && hasFiles(candidateSubDir)) {
             final Path relativePath = project.getBasedir().toPath().relativize(candidateSubDir);
@@ -1314,10 +1366,11 @@ public class CacheControllerImpl implements CacheController {
             // 2. Files restored from cache during this session
             // Both cases are valid and should be cached.
 
-            boolean success = zipAndAttachArtifact(project, candidateSubDir, classifier, glob);
-            if (success) {
+            org.apache.maven.artifact.Artifact artifact = zipOutputArtifact(project, candidateSubDir, classifier, glob);
+            if (artifact != null) {
+                target.add(artifact);
                 state.attachedResourcesPathsById.put(classifier, relativePath);
-                LOGGER.debug("Attached directory: {}", candidateSubDir);
+                LOGGER.debug("Collected directory output for cache: {}", candidateSubDir);
             }
         }
     }
