@@ -39,9 +39,11 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -391,12 +393,13 @@ public class CacheControllerImpl implements CacheController {
         LOGGER.debug("Restored file on disk ({} to {})", artifact.getFileName(), restorationPath);
     }
 
-    private boolean isPathInsideProject(final MavenProject project, Path path) {
+    private static boolean isPathInsideProject(final MavenProject project, Path path) {
         Path restorationPath = path.toAbsolutePath().normalize();
-        return restorationPath.startsWith(project.getBasedir().toPath());
+        return restorationPath.startsWith(
+                project.getBasedir().toPath().toAbsolutePath().normalize());
     }
 
-    private void verifyRestorationInsideProject(final MavenProject project, Path path) {
+    private static void verifyRestorationInsideProject(final MavenProject project, Path path) {
         if (!isPathInsideProject(project, path)) {
             Path normalized = path.toAbsolutePath().normalize();
             LOGGER.error(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + normalized);
@@ -438,6 +441,14 @@ public class CacheControllerImpl implements CacheController {
                 }
             }
 
+            final boolean restoreGeneratedSources =
+                    cacheConfig.isRestoreGeneratedSources() && MavenProjectInput.isRestoreGeneratedSources(project);
+
+            if (restoreGeneratedSources) {
+                validateSourceRootEntries(project, build.getCompileSourceRoots());
+                validateSourceRootEntries(project, build.getTestCompileSourceRoots());
+            }
+
             for (Artifact attachedArtifactInfo : build.getAttachedArtifacts()) {
                 String originalVersion = attachedArtifactInfo.getVersion();
                 attachedArtifactInfo.setVersion(project.getVersion());
@@ -447,8 +458,7 @@ public class CacheControllerImpl implements CacheController {
                         // restoring generated sources / extra output might be unnecessary in CI, could be disabled for
                         // performance reasons
                         // it may also be disabled on a per-project level (defaults to true - enable)
-                        if (cacheConfig.isRestoreGeneratedSources()
-                                && MavenProjectInput.isRestoreGeneratedSources(project)) {
+                        if (restoreGeneratedSources) {
                             // Set this value before trying the restoration, to keep a trace of the attempt if it fails
                             restorationReport.setRestoredFilesInProjectDirectory(true);
                             // generated sources artifact
@@ -474,6 +484,12 @@ public class CacheControllerImpl implements CacheController {
                     }
                 }
             }
+            List<Path> restoredCompileSourceRoots = Collections.emptyList();
+            List<Path> restoredTestCompileSourceRoots = Collections.emptyList();
+            if (restoreGeneratedSources) {
+                restoredCompileSourceRoots = resolveRestoredSourceRoots(project, build.getCompileSourceRoots());
+                restoredTestCompileSourceRoots = resolveRestoredSourceRoots(project, build.getTestCompileSourceRoots());
+            }
             // Actually modify project at the end in case something went wrong during restoration,
             // in which case, the project is unmodified and we continue with normal build.
             //
@@ -492,6 +508,14 @@ public class CacheControllerImpl implements CacheController {
                         attachedArtifact.getType(),
                         attachedArtifact.getClassifier(),
                         attachedArtifact.getFile());
+            }
+            for (Path sourceRoot : restoredCompileSourceRoots) {
+                project.addCompileSourceRoot(sourceRoot.toString());
+                LOGGER.debug("Restored compile source root: {}", sourceRoot);
+            }
+            for (Path sourceRoot : restoredTestCompileSourceRoots) {
+                project.addTestCompileSourceRoot(sourceRoot.toString());
+                LOGGER.debug("Restored test-compile source root: {}", sourceRoot);
             }
             restorationReport.setSuccess(true);
         } catch (Exception e) {
@@ -773,6 +797,16 @@ public class CacheControllerImpl implements CacheController {
                     context.getInputInfo(),
                     completedExecution,
                     hashFactory.getAlgorithm());
+            if (cacheCompile) {
+                build.getDto()
+                        .setCompileSourceRoots(collectGeneratedSourceRoots(
+                                project, project.getCompileSourceRoots(), state.attachedResourcesPathsById.values()));
+                build.getDto()
+                        .setTestCompileSourceRoots(collectGeneratedSourceRoots(
+                                project,
+                                project.getTestCompileSourceRoots(),
+                                state.attachedResourcesPathsById.values()));
+            }
             populateGitInfo(build, session);
             build.getDto().set_final(cacheConfig.isSaveToRemoteFinal());
             cacheResults.put(getVersionlessProjectKey(project), CacheResult.rebuilt(cacheResult, build));
@@ -1229,10 +1263,142 @@ public class CacheControllerImpl implements CacheController {
                 artifactFilePath, outputDir, cacheConfig.isPreservePermissions(), cacheConfig.isPreserveTimestamps());
     }
 
+    static List<String> collectGeneratedSourceRoots(
+            MavenProject project, List<String> sourceRoots, Collection<Path> attachedRelativeDirs) {
+        if (sourceRoots == null
+                || sourceRoots.isEmpty()
+                || attachedRelativeDirs.isEmpty()
+                || project.getBasedir() == null
+                || project.getBuild() == null
+                || !isNotBlank(project.getBuild().getDirectory())) {
+            return Collections.emptyList();
+        }
+        final Path baseDir = canonicalOrNormalized(project.getBasedir().toPath());
+        final Path targetDir =
+                canonicalOrNormalized(baseDir.resolve(project.getBuild().getDirectory()));
+        if (!targetDir.startsWith(baseDir)) {
+            return Collections.emptyList();
+        }
+        final List<Path> attachedDirs = new ArrayList<>(attachedRelativeDirs.size());
+        for (Path relativeDir : attachedRelativeDirs) {
+            attachedDirs.add(canonicalOrNormalized(baseDir.resolve(relativeDir)));
+        }
+        final Set<String> recorded = new LinkedHashSet<>();
+        for (String sourceRoot : sourceRoots) {
+            if (isNotBlank(sourceRoot)) {
+                final Path sourceRootPath = canonicalOrNormalized(baseDir.resolve(sourceRoot));
+                if (Files.isDirectory(sourceRootPath)
+                        && sourceRootPath.startsWith(targetDir)
+                        && sourceRootPath.startsWith(baseDir)
+                        && isCoveredByAnyDirectory(sourceRootPath, attachedDirs)) {
+                    recorded.add(FilenameUtils.separatorsToUnix(
+                            baseDir.relativize(sourceRootPath).toString()));
+                }
+            }
+        }
+        return recorded.isEmpty() ? Collections.emptyList() : new ArrayList<>(recorded);
+    }
+
+    private static boolean isCoveredByAnyDirectory(Path candidate, List<Path> directories) {
+        for (Path dir : directories) {
+            if (candidate.startsWith(dir)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void validateSourceRootEntries(MavenProject project, List<String> relativeSourceRoots) {
+        if (relativeSourceRoots == null || relativeSourceRoots.isEmpty()) {
+            return;
+        }
+        if (project.getBasedir() == null
+                || project.getBuild() == null
+                || !isNotBlank(project.getBuild().getDirectory())) {
+            throw new RuntimeException(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + "missing project build directory");
+        }
+        final Path baseDir = canonicalOrNormalized(project.getBasedir().toPath());
+        final Path targetDir =
+                canonicalOrNormalized(baseDir.resolve(project.getBuild().getDirectory()));
+        for (String relativePath : relativeSourceRoots) {
+            if (isNotBlank(relativePath)) {
+                final Path rawPath = Paths.get(FilenameUtils.separatorsToSystem(relativePath));
+                if (rawPath.isAbsolute()) {
+                    LOGGER.error(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + rawPath);
+                    throw new RuntimeException(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + rawPath);
+                }
+                final Path sourceRoot =
+                        baseDir.resolve(rawPath).toAbsolutePath().normalize();
+                if (!sourceRoot.startsWith(baseDir) || !sourceRoot.startsWith(targetDir)) {
+                    LOGGER.error(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + sourceRoot);
+                    throw new RuntimeException(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + sourceRoot);
+                }
+            }
+        }
+    }
+
+    static List<Path> resolveRestoredSourceRoots(MavenProject project, List<String> relativeSourceRoots)
+            throws IOException {
+        if (relativeSourceRoots == null || relativeSourceRoots.isEmpty()) {
+            return Collections.emptyList();
+        }
+        validateSourceRootEntries(project, relativeSourceRoots);
+        final Path baseDir = canonicalOrNormalized(project.getBasedir().toPath());
+        final Path targetDir =
+                canonicalOrNormalized(baseDir.resolve(project.getBuild().getDirectory()));
+        final List<Path> resolved = new ArrayList<>(relativeSourceRoots.size());
+        for (String relativePath : relativeSourceRoots) {
+            if (isNotBlank(relativePath)) {
+                final Path sourceRoot = baseDir.resolve(FilenameUtils.separatorsToSystem(relativePath))
+                        .toAbsolutePath()
+                        .normalize();
+                if (Files.isDirectory(sourceRoot)) {
+                    final Path realSourceRoot = sourceRoot.toRealPath();
+                    if (!realSourceRoot.startsWith(baseDir) || !realSourceRoot.startsWith(targetDir)) {
+                        LOGGER.error(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + realSourceRoot);
+                        throw new RuntimeException(ERROR_MSG_RESTORATION_OUTSIDE_PROJECT + realSourceRoot);
+                    }
+                    resolved.add(realSourceRoot);
+                }
+            }
+        }
+        return resolved;
+    }
+
+    private static Path canonicalOrNormalized(Path path) {
+        final Path normalized = path.toAbsolutePath().normalize();
+        Path existing = normalized;
+        while (existing != null && !Files.exists(existing)) {
+            existing = existing.getParent();
+        }
+        if (existing != null) {
+            try {
+                Path realExisting = existing.toRealPath();
+                return existing.equals(normalized)
+                        ? realExisting
+                        : realExisting.resolve(existing.relativize(normalized));
+            } catch (IOException ignored) {
+                return normalized;
+            }
+        }
+        return normalized;
+    }
+
     // TODO: move to config
     public void attachGeneratedSources(MavenProject project, ProjectCacheState state, long buildStartTime)
             throws IOException {
-        final Path targetDir = Paths.get(project.getBuild().getDirectory());
+        if (project.getBasedir() == null
+                || project.getBuild() == null
+                || !isNotBlank(project.getBuild().getDirectory())) {
+            return;
+        }
+        final Path baseDir = canonicalOrNormalized(project.getBasedir().toPath());
+        final Path targetDir =
+                canonicalOrNormalized(baseDir.resolve(project.getBuild().getDirectory()));
+        if (!targetDir.startsWith(baseDir)) {
+            LOGGER.warn("Outside project build directory discarded ({})", targetDir);
+            return;
+        }
 
         final Path generatedSourcesDir = targetDir.resolve("generated-sources");
         attachDirIfNotEmpty(
@@ -1263,19 +1429,22 @@ public class CacheControllerImpl implements CacheController {
         }
 
         for (String sourceRoot : sourceRoots) {
-            final Path sourceRootPath = Paths.get(sourceRoot);
-            if (Files.isDirectory(sourceRootPath)
-                    && sourceRootPath.startsWith(targetDir)
-                    && !(sourceRootPath.startsWith(generatedSourcesDir)
-                            || sourceRootPath.startsWith(generatedTestSourcesDir))) { // dir within target
-                attachDirIfNotEmpty(
-                        sourceRootPath,
-                        targetDir,
-                        project,
-                        state,
-                        OutputType.GENERATED_SOURCE,
-                        DEFAULT_FILE_GLOB,
-                        buildStartTime);
+            if (isNotBlank(sourceRoot)) {
+                final Path sourceRootPath = canonicalOrNormalized(baseDir.resolve(sourceRoot));
+                if (Files.isDirectory(sourceRootPath)
+                        && sourceRootPath.startsWith(targetDir)
+                        && sourceRootPath.startsWith(baseDir)
+                        && !(sourceRootPath.startsWith(generatedSourcesDir)
+                                || sourceRootPath.startsWith(generatedTestSourcesDir))) { // dir within target
+                    attachDirIfNotEmpty(
+                            sourceRootPath,
+                            targetDir,
+                            project,
+                            state,
+                            OutputType.GENERATED_SOURCE,
+                            DEFAULT_FILE_GLOB,
+                            buildStartTime);
+                }
             }
         }
     }
@@ -1304,7 +1473,9 @@ public class CacheControllerImpl implements CacheController {
             final long buildStartTime)
             throws IOException {
         if (Files.isDirectory(candidateSubDir) && hasFiles(candidateSubDir)) {
-            final Path relativePath = project.getBasedir().toPath().relativize(candidateSubDir);
+            final Path normalizedBaseDir =
+                    canonicalOrNormalized(project.getBasedir().toPath());
+            final Path relativePath = normalizedBaseDir.relativize(canonicalOrNormalized(candidateSubDir));
             state.attachedResourceCounter++;
             final String classifier = attachedOutputType.getClassifierPrefix() + state.attachedResourceCounter;
 
