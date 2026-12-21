@@ -260,7 +260,7 @@ under the License.
     <dependency>
       <groupId>org.wiremock</groupId>
       <artifactId>wiremock</artifactId>
-      <version>3.13.2</version>
+      <version>3.13.3</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
