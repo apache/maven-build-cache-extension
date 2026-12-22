@@ -49,6 +49,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.Strings;
 import org.apache.maven.artifact.Artifact;
@@ -74,6 +75,7 @@ import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.buildcache.xml.DtoUtils;
 import org.apache.maven.buildcache.xml.build.DigestItem;
 import org.apache.maven.buildcache.xml.build.ProjectsInputInfo;
+import org.apache.maven.buildcache.xml.config.DirName;
 import org.apache.maven.buildcache.xml.config.Include;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
@@ -190,12 +192,15 @@ public class MavenProjectInput {
         final SortedSet<Path> inputFiles = getInputFiles();
         final SortedMap<String, String> dependenciesChecksum = getMutableDependencies();
         final SortedMap<String, String> pluginDependenciesChecksum = getMutablePluginDependencies();
+        final List<String> outputSettings = getOutputSettings();
 
         final long t1 = System.currentTimeMillis();
 
-        // hash items: effective pom + version + input files paths + input files contents + dependencies
+        // hash items: effective pom + version + output settings + input files paths + input files contents +
+        // dependencies
         final int count = 1
                 + (config.calculateProjectVersionChecksum() ? 1 : 0)
+                + outputSettings.size()
                 + 2 * inputFiles.size()
                 + dependenciesChecksum.size()
                 + pluginDependenciesChecksum.size();
@@ -224,6 +229,10 @@ public class MavenProjectInput {
         final boolean compareWithBaseline = config.isBaselineDiffEnabled() && baselineHolder.isPresent();
         if (compareWithBaseline) {
             checkEffectivePomMatch(baselineHolder.get(), effectivePomChecksum);
+        }
+
+        for (String outputSetting : outputSettings) {
+            items.add(DigestUtils.outputSetting(checksum, outputSetting));
         }
 
         boolean sourcesMatched = true;
@@ -283,6 +292,29 @@ public class MavenProjectInput {
                 projectsInputInfoType.getChecksum(),
                 t2 - t1);
         return projectsInputInfoType;
+    }
+
+    /**
+     * Settings which decide what is stored in a cache entry. Defaults are left out, so that they don't change the key.
+     */
+    private List<String> getOutputSettings() {
+        final List<String> settings = new ArrayList<>();
+        for (DirName dir : config.getAttachedOutputs()) {
+            settings.add("attachedOutput: " + dir.getValue() + ", glob: " + dir.getGlob());
+        }
+        for (Pattern pattern : config.getExcludePatterns()) {
+            settings.add("exclude: " + pattern);
+        }
+        if (!config.isCacheCompile()) {
+            settings.add("cacheCompile: false");
+        }
+        if (!config.isPreservePermissions()) {
+            settings.add("preservePermissions: false");
+        }
+        if (!config.isPreserveTimestamps()) {
+            settings.add("preserveTimestamps: false");
+        }
+        return settings;
     }
 
     private void checkEffectivePomMatch(ProjectsInputInfo baselineBuild, DigestItem effectivePomChecksum) {
