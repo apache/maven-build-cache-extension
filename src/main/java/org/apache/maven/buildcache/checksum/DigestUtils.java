@@ -58,8 +58,9 @@ public class DigestUtils {
         DigestItem item = item("file", normalized, checksum.update(content));
         try {
             populateContentDetails(file, content, item);
-        } catch (IOException exception) {
-            LOGGER.debug("Failed to compute digest for file {}", normalized, exception);
+        } catch (IOException | IllegalArgumentException exception) {
+            // these details are only informative, and the detected charset may not exist in this JVM
+            LOGGER.debug("Failed to read content details of file {}", normalized, exception);
         }
         return item;
     }
