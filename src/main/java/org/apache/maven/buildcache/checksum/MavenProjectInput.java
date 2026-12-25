@@ -49,6 +49,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.Strings;
 import org.apache.maven.artifact.Artifact;
@@ -86,6 +87,7 @@ import org.apache.maven.model.io.xpp3.MavenXpp3Writer;
 import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.DefaultArtifactType;
+import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.resolution.ArtifactRequest;
 import org.eclipse.aether.resolution.ArtifactResolutionException;
 import org.eclipse.aether.resolution.ArtifactResult;
@@ -665,7 +667,7 @@ public class MavenProjectInput {
     }
 
     private SortedMap<String, String> getMutableDependencies() throws IOException {
-        return getMutableDependenciesHashes("", project.getDependencies());
+        return getMutableDependenciesHashes("", project.getDependencies(), project.getRemoteProjectRepositories());
     }
 
     private SortedMap<String, String> getMutablePluginDependencies() throws IOException {
@@ -680,10 +682,46 @@ public class MavenProjectInput {
             int occurrenceIndex = keyPrefixOccurrenceIndex
                     .computeIfAbsent(rawKeyPrefix, k -> new AtomicInteger())
                     .getAndIncrement();
-            fullMap.putAll(
-                    getMutableDependenciesHashes(rawKeyPrefix + "|" + occurrenceIndex + "|", plugin.getDependencies()));
+            List<Dependency> dependencies = new ArrayList<>(plugin.getDependencies());
+            Dependency pluginDependency = toDependency(plugin);
+            if (!findReactorProject(pluginDependency)
+                    .filter(it -> isBuiltFromThisProject(it, new HashSet<>()))
+                    .isPresent()) {
+                dependencies.add(pluginDependency);
+            }
+            fullMap.putAll(getMutableDependenciesHashes(
+                    rawKeyPrefix + "|" + occurrenceIndex + "|", dependencies, project.getRemotePluginRepositories()));
         }
         return fullMap;
+    }
+
+    /**
+     * Maven accepts a module which uses a plugin built from that same module. Such a plugin can't be in the checksum of
+     * the module, as each one would need the checksum of the other.
+     */
+    private boolean isBuiltFromThisProject(MavenProject candidate, Set<MavenProject> visited) {
+        if (candidate.equals(project)) {
+            return true;
+        }
+        if (!visited.add(candidate)) {
+            return false;
+        }
+        return Stream.concat(
+                        candidate.getDependencies().stream(),
+                        candidate.getBuildPlugins().stream()
+                                .flatMap(it ->
+                                        Stream.concat(it.getDependencies().stream(), Stream.of(toDependency(it)))))
+                .map(this::findReactorProject)
+                .anyMatch(it -> it.isPresent() && isBuiltFromThisProject(it.get(), visited));
+    }
+
+    private static Dependency toDependency(Plugin plugin) {
+        Dependency dependency = new Dependency();
+        dependency.setGroupId(plugin.getGroupId());
+        dependency.setArtifactId(plugin.getArtifactId());
+        dependency.setVersion(plugin.getVersion());
+        dependency.setType("maven-plugin");
+        return dependency;
     }
 
     public Artifact createPluginArtifact(Plugin plugin) {
@@ -791,8 +829,8 @@ public class MavenProjectInput {
         return artifact;
     }
 
-    private SortedMap<String, String> getMutableDependenciesHashes(String keyPrefix, List<Dependency> dependencies)
-            throws IOException {
+    private SortedMap<String, String> getMutableDependenciesHashes(
+            String keyPrefix, List<Dependency> dependencies, List<RemoteRepository> repositories) throws IOException {
         SortedMap<String, String> result = new TreeMap<>();
 
         for (Dependency dependency : dependencies) {
@@ -807,19 +845,7 @@ public class MavenProjectInput {
 
             final String versionSpec = dependency.getVersion();
 
-            // saved to index by the end of dependency build
-            MavenProject dependencyProject = versionSpec == null
-                    ? null
-                    : multiModuleSupport
-                            .tryToResolveProject(dependency.getGroupId(), dependency.getArtifactId(), versionSpec)
-                            .orElse(null);
-
-            // for dynamic versions (LATEST/RELEASE/ranges), reactor artifacts can be part of the build
-            // but cannot be resolved yet from the workspace (not built), so Aether may try remote download.
-            // If a matching reactor module exists, treat it as multi-module dependency and use project checksum.
-            if (dependencyProject == null && isDynamicVersion(versionSpec)) {
-                dependencyProject = tryResolveReactorProjectByGA(dependency).orElse(null);
-            }
+            MavenProject dependencyProject = findReactorProject(dependency).orElse(null);
 
             boolean isSnapshot = isSnapshot(versionSpec);
             if (dependencyProject == null && !isSnapshot) {
@@ -834,7 +860,7 @@ public class MavenProjectInput {
             } else // this is a snapshot dependency
             {
                 try {
-                    DigestItem resolved = resolveArtifact(dependency);
+                    DigestItem resolved = resolveArtifact(dependency, repositories);
                     projectHash = resolved.getHash();
                 } catch (ArtifactResolutionException | InvalidVersionSpecificationException e) {
                     throw new IOException(e);
@@ -846,8 +872,26 @@ public class MavenProjectInput {
         return result;
     }
 
+    private Optional<MavenProject> findReactorProject(Dependency dependency) {
+        final String versionSpec = dependency.getVersion();
+
+        // saved to index by the end of dependency build
+        Optional<MavenProject> dependencyProject = versionSpec == null
+                ? Optional.empty()
+                : multiModuleSupport.tryToResolveProject(
+                        dependency.getGroupId(), dependency.getArtifactId(), versionSpec);
+
+        // for dynamic versions (LATEST/RELEASE/ranges), reactor artifacts can be part of the build
+        // but cannot be resolved yet from the workspace (not built), so Aether may try remote download.
+        // If a matching reactor module exists, treat it as multi-module dependency and use project checksum.
+        if (!dependencyProject.isPresent() && isDynamicVersion(versionSpec)) {
+            return tryResolveReactorProjectByGA(dependency);
+        }
+        return dependencyProject;
+    }
+
     @Nonnull
-    private DigestItem resolveArtifact(final Dependency dependency)
+    private DigestItem resolveArtifact(final Dependency dependency, final List<RemoteRepository> repositories)
             throws IOException, ArtifactResolutionException, InvalidVersionSpecificationException {
 
         // system-scoped dependencies are local files (systemPath) and must NOT be resolved via Aether.
@@ -875,7 +919,7 @@ public class MavenProjectInput {
                 dependency.getVersion(),
                 new DefaultArtifactType(dependency.getType()));
         ArtifactRequest artifactRequest = new ArtifactRequest().setArtifact(dependencyArtifact);
-        artifactRequest.setRepositories(project.getRemoteProjectRepositories());
+        artifactRequest.setRepositories(repositories);
 
         ArtifactResult result = repoSystem.resolveArtifact(session.getRepositorySession(), artifactRequest);
 
