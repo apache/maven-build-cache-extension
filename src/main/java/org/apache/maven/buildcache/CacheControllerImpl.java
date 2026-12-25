@@ -26,11 +26,13 @@ import javax.inject.Provider;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -591,11 +593,11 @@ public class CacheControllerImpl implements CacheController {
             if (!Files.isDirectory(dir)) {
                 continue;
             }
-            try (Stream<Path> walk = Files.walk(dir)) {
+            try (Stream<Path> walk = Files.walk(dir, FileVisitOption.FOLLOW_LINKS)) {
                 if (walk.anyMatch(Files::isRegularFile)) {
                     return true;
                 }
-            } catch (IOException e) {
+            } catch (IOException | UncheckedIOException e) {
                 LOGGER.debug("Failed to scan source root {}: {}", root, e.getMessage());
             }
         }
