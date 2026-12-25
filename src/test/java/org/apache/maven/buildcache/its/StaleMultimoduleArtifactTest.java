@@ -38,15 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests that stale artifacts from source changes in multimodule projects are not cached.
- * Verifies that the staging directory correctly preserves the full path structure including
- * submodule paths relative to the multimodule root.
+ * Verifies that each module moves its stale files to a staging directory of its own.
  *
  * <p>Scenario:
  * <ol>
  *   <li>Build multimodule project version A (creates module1/target/classes)</li>
  *   <li>Simulate source change (source changes, target/classes remains stale)</li>
- *   <li>Build without 'mvn clean' - should stage stale files with full path preservation</li>
- *   <li>Verify staging directory structure: target/.maven-build-cache-stash/module1/target/classes</li>
+ *   <li>Build without 'mvn clean' - should move the stale files aside</li>
+ *   <li>Verify that the staging directory of the module is gone</li>
  * </ol>
  */
 @IntegrationTest("src/test/projects/stale-multimodule-artifact")
@@ -80,7 +79,7 @@ class StaleMultimoduleArtifactTest {
 
         // Build without clean (simulates developer workflow)
         // The staleness detection should:
-        // 1. Move module1/target/classes to target/.maven-build-cache-stash/module1/target/classes
+        // 1. Move module1/target/classes to target/maven-build-cache-extension
         // 2. Force recompilation (Maven sees clean module1/target/)
         // 3. After save(), restore or discard based on whether files were rebuilt
         verifier.setLogFileName("../log-multimodule-version-b.txt");
@@ -100,7 +99,7 @@ class StaleMultimoduleArtifactTest {
         // 1. Restored (moved back to original location) - for unchanged files
         // 2. Discarded (deleted from staging) - for rebuilt files
         // So the staging directory should be empty or deleted
-        Path stagingDir = basedir.resolve("target/maven-build-cache-extension");
+        Path stagingDir = basedir.resolve("target/maven-build-cache-extension/org.example.module1");
         assertFalse(
                 Files.exists(stagingDir),
                 "Staging directory should be deleted after all files are restored or discarded");

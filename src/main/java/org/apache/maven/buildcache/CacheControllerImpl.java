@@ -30,7 +30,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,6 +58,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.io.file.PathUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.mutable.MutableBoolean;
@@ -146,10 +146,15 @@ public class CacheControllerImpl implements CacheController {
         final Set<String> restoredOutputClassifiers = new HashSet<>();
 
         /**
-         * Tracks the staging directory path where pre-existing artifacts are moved.
-         * Artifacts are moved here before mojos run and restored after save() completes.
+         * The outputs of a previous build, moved to the staging directory while the mojos run.
          */
-        Path stagingDirectory;
+        final List<Path> stagedPaths = new ArrayList<>();
+
+        /**
+         * How many lifecycles are using the staging directory. A lifecycle can fork another one on the same project,
+         * and only the outer one moves files and puts them back.
+         */
+        int stagingDepth = 0;
     }
 
     private final ConcurrentMap<String, ProjectCacheState> projectStates = new ConcurrentHashMap<>();
@@ -812,12 +817,10 @@ public class CacheControllerImpl implements CacheController {
                 LOGGER.error("Failed to clean cache due to unexpected error:", ex);
             }
         } finally {
-            // Cleanup project state to free memory, but preserve stagingDirectory for restore
-            // Note: stagingDirectory must persist until restoreStagedArtifacts() is called
+            // Cleanup project state to free memory, but keep stagedPaths until restoreStagedArtifacts() is called
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
             state.restoredOutputClassifiers.clear();
-            // stagingDirectory is NOT cleared here - it's cleared in restoreStagedArtifacts()
         }
     }
 
@@ -1381,7 +1384,7 @@ public class CacheControllerImpl implements CacheController {
      *
      * <p><b>Solution: Staging Directory Physical Separation</b>
      * <ul>
-     *   <li>Before mojos run: Move pre-existing artifacts to target/.maven-build-cache-stash/
+     *   <li>Before mojos run: Move pre-existing artifacts to the module's directory in target/maven-build-cache-extension/
      *   <li>Maven sees clean target/ with no pre-existing artifacts
      *   <li>Maven compiler MUST compile (can't skip based on timestamps)
      *   <li>Fresh correct files created in target/
@@ -1408,51 +1411,42 @@ public class CacheControllerImpl implements CacheController {
      */
     public void stagePreExistingArtifacts(MavenSession session, MavenProject project) throws IOException {
         final ProjectCacheState state = getProjectState(project);
-        final Path multimoduleRoot = CacheUtils.getMultimoduleRoot(session);
-        final Path stagingDir = multimoduleRoot.resolve("target").resolve("maven-build-cache-extension");
+        if (state.stagingDepth++ > 0) {
+            return; // The old files are already moved, what is there now was just built
+        }
 
-        // Create or reuse staging directory from interrupted previous run
-        Files.createDirectories(stagingDir);
-        state.stagingDirectory = stagingDir;
+        final Path basedir = project.getBasedir().toPath();
+        final Path stagingDir = getStagingDirectory(session, project);
+        // Left over from an interrupted run
+        PathUtils.delete(stagingDir);
 
-        // Collect all paths that will be cached
-        Set<Path> pathsToProcess = collectCachedArtifactPaths(project);
-
-        int movedCount = 0;
-        for (Path path : pathsToProcess) {
-            // Calculate path relative to multimodule root (preserves full path including submodule)
-            Path relativePath = multimoduleRoot.relativize(path);
-            Path stagedPath = stagingDir.resolve(relativePath);
-
-            if (Files.isDirectory(path)) {
-                // If directory already exists in staging (from interrupted run), remove it first
-                if (Files.exists(stagedPath)) {
-                    deleteDirectory(stagedPath);
-                    LOGGER.debug("Removed existing staged directory: {}", stagedPath);
-                }
-                // Move entire directory to staging
-                Files.createDirectories(stagedPath.getParent());
-                Files.move(path, stagedPath);
-                movedCount++;
-                LOGGER.debug("Moved directory to staging: {} → {}", relativePath, stagedPath);
-            } else if (Files.isRegularFile(path)) {
-                // If file already exists in staging (from interrupted run), remove it first
-                if (Files.exists(stagedPath)) {
-                    Files.delete(stagedPath);
-                    LOGGER.debug("Removed existing staged file: {}", stagedPath);
-                }
-                // Move individual file (e.g., JAR) to staging
-                Files.createDirectories(stagedPath.getParent());
-                Files.move(path, stagedPath);
-                movedCount++;
-                LOGGER.debug("Moved file to staging: {} → {}", relativePath, stagedPath);
+        for (Path path : collectCachedArtifactPaths(project)) {
+            // The second check skips what was already moved together with its parent directory
+            if (!isPathInsideProject(project, path) || !Files.exists(path)) {
+                continue;
             }
+            final Path stagedPath = stagingDir.resolve(basedir.relativize(path));
+            Files.createDirectories(stagedPath.getParent());
+            Files.move(path, stagedPath);
+            state.stagedPaths.add(path);
+            LOGGER.debug("Moved to staging: {} → {}", path, stagedPath);
         }
 
-        if (movedCount > 0) {
+        if (!state.stagedPaths.isEmpty()) {
             LOGGER.info(
-                    "Moved {} pre-existing artifacts to staging directory to prevent caching stale files", movedCount);
+                    "Moved {} pre-existing artifacts to staging directory to prevent caching stale files",
+                    state.stagedPaths.size());
         }
+    }
+
+    /**
+     * Each module has its own staging directory, so that parallel builds don't touch the files of each other.
+     */
+    private static Path getStagingDirectory(MavenSession session, MavenProject project) {
+        return CacheUtils.getMultimoduleRoot(session)
+                .resolve("target")
+                .resolve("maven-build-cache-extension")
+                .resolve(project.getGroupId() + "." + project.getArtifactId());
     }
 
     /**
@@ -1471,20 +1465,22 @@ public class CacheControllerImpl implements CacheController {
      * @return a set of existing filesystem paths for the project's main artifact and configured attached outputs
      */
     private Set<Path> collectCachedArtifactPaths(MavenProject project) {
-        Set<Path> paths = new HashSet<>();
+        // Sorted, so that a directory comes before anything inside it
+        Set<Path> paths = new TreeSet<>();
         final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
         final Path targetDir = Paths.get(project.getBuild().getDirectory());
 
         // 1. Main project artifact (JAR file or target/classes directory)
         if (projectArtifact.getFile() != null && projectArtifact.getFile().exists()) {
-            paths.add(projectArtifact.getFile().toPath());
+            paths.add(projectArtifact.getFile().toPath().toAbsolutePath().normalize());
         }
 
         // 2. Attached outputs from configuration (if cacheCompile enabled)
         if (cacheConfig.isCacheCompile()) {
             List<DirName> attachedDirs = cacheConfig.getAttachedOutputs();
             for (DirName dir : attachedDirs) {
-                Path outputDir = targetDir.resolve(dir.getValue());
+                Path outputDir =
+                        targetDir.resolve(dir.getValue()).toAbsolutePath().normalize();
                 if (Files.exists(outputDir)) {
                     paths.add(outputDir);
                 }
@@ -1495,143 +1491,36 @@ public class CacheControllerImpl implements CacheController {
     }
 
     /**
-     * Restore artifacts from staging directory after save() completes.
+     * Puts back what {@link #stagePreExistingArtifacts} moved, unless it was rebuilt, and deletes the staging directory.
      *
-     * <p>For each artifact in staging:
-     * <ul>
-     *   <li>If fresh version exists in target/: Delete staged version (was rebuilt correctly)
-     *   <li>If fresh version missing: Move staged version back to target/ (wasn't rebuilt, still valid)
-     * </ul>
-     *
-     * <p>This ensures:
-     * <ul>
-     *   <li>save() only cached fresh files (stale ones were in staging directory)
-     *   <li>Developers see complete target/ directory after build
-     *   <li>Incremental builds work correctly (unchanged files restored)
-     * </ul>
-     *
-     * <p>Finally, deletes the staging directory.
+     * <p>If something can't be moved back, the staging directory stays until the next build.
      *
      * @param session The Maven session
      * @param project The Maven project being built
      */
     public void restoreStagedArtifacts(MavenSession session, MavenProject project) {
         final ProjectCacheState state = getProjectState(project);
-        final Path stagingDir = state.stagingDirectory;
-
-        if (stagingDir == null || !Files.exists(stagingDir)) {
-            return; // Nothing to restore
+        if (--state.stagingDepth > 0) {
+            return; // The build that started this fork still needs the old files out of the way
         }
 
+        final Path basedir = project.getBasedir().toPath();
+        final Path stagingDir = getStagingDirectory(session, project);
         try {
-            final Path multimoduleRoot = CacheUtils.getMultimoduleRoot(session);
-
-            // Collect directories to delete (where fresh versions exist)
-            final List<Path> dirsToDelete = new ArrayList<>();
-
-            // Walk staging directory and process files
-            Files.walkFileTree(stagingDir, new SimpleFileVisitor<Path>() {
-                @Override
-                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                    if (dir.equals(stagingDir)) {
-                        return FileVisitResult.CONTINUE; // Skip root
-                    }
-
-                    Path relativePath = stagingDir.relativize(dir);
-                    Path targetPath = multimoduleRoot.resolve(relativePath);
-
-                    if (Files.exists(targetPath)) {
-                        // Fresh directory exists - mark entire tree for deletion
-                        dirsToDelete.add(dir);
-                        LOGGER.debug("Fresh directory exists, marking for recursive deletion: {}", relativePath);
-                        return FileVisitResult.SKIP_SUBTREE;
-                    }
-                    return FileVisitResult.CONTINUE;
+            for (Path path : state.stagedPaths) {
+                if (!Files.exists(path)) {
+                    Files.createDirectories(path.getParent());
+                    Files.move(stagingDir.resolve(basedir.relativize(path)), path);
+                    LOGGER.debug("Restored from staging, it was not rebuilt: {}", path);
                 }
-
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    Path relativePath = stagingDir.relativize(file);
-                    Path targetPath = multimoduleRoot.resolve(relativePath);
-
-                    try {
-                        // Atomically move file back if destination doesn't exist
-                        Files.createDirectories(targetPath.getParent());
-                        Files.move(file, targetPath);
-                        LOGGER.debug("Restored unchanged file from staging: {}", relativePath);
-                    } catch (FileAlreadyExistsException e) {
-                        // Fresh file exists (was rebuilt) - delete stale version
-                        Files.delete(file);
-                        LOGGER.debug("Fresh file exists, deleted stale file: {}", relativePath);
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                    if (exc != null) {
-                        throw exc;
-                    }
-                    // Try to delete empty directories bottom-up
-                    if (!dir.equals(stagingDir)) {
-                        try {
-                            Files.delete(dir);
-                            LOGGER.debug("Deleted empty directory: {}", stagingDir.relativize(dir));
-                        } catch (IOException e) {
-                            // Not empty yet - other modules may still have files here
-                        }
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-            });
-
-            // Recursively delete directories where fresh versions exist
-            for (Path dirToDelete : dirsToDelete) {
-                LOGGER.debug("Recursively deleting stale directory: {}", stagingDir.relativize(dirToDelete));
-                deleteDirectory(dirToDelete);
             }
-
-            // Try to delete staging directory itself if now empty
-            try {
-                Files.delete(stagingDir);
-                LOGGER.debug("Deleted empty staging directory: {}", stagingDir);
-            } catch (IOException e) {
-                LOGGER.debug("Staging directory not empty, preserving for other modules");
-            }
-
+            PathUtils.delete(stagingDir);
         } catch (IOException e) {
             LOGGER.warn("Failed to restore artifacts from staging directory: {}", e.getMessage());
         }
 
-        // Clear the staging directory reference
-        state.stagingDirectory = null;
-
         // Remove the project state from map to free memory (called after save() cleanup)
-        String key = getVersionlessProjectKey(project);
-        projectStates.remove(key);
-    }
-
-    /**
-     * Recursively delete a directory and all its contents.
-     */
-    private void deleteDirectory(Path dir) throws IOException {
-        if (!Files.exists(dir)) {
-            return;
-        }
-
-        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                Files.delete(dir);
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        projectStates.remove(getVersionlessProjectKey(project));
     }
 
     private boolean isOutputArtifact(String name) {
