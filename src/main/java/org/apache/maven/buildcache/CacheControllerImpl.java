@@ -853,21 +853,20 @@ public class CacheControllerImpl implements CacheController {
             File originalFile)
             throws IOException {
         Path tempZip = Files.createTempFile("maven-cache-", "-" + project.getArtifactId() + ".zip");
-        boolean hasFiles = CacheUtils.zip(
-                originalFile.toPath(),
-                tempZip,
-                "*",
-                cacheConfig.isPreservePermissions(),
-                cacheConfig.isPreserveTimestamps());
-        if (hasFiles) {
+        try {
+            // An empty directory is saved too, so a zip missing on restore always means a broken entry
+            CacheUtils.zip(
+                    originalFile.toPath(),
+                    tempZip,
+                    "*",
+                    cacheConfig.isPreservePermissions(),
+                    cacheConfig.isPreserveTimestamps());
             // Temporarily replace artifact file with zip for saving
             projectArtifact.setFile(tempZip.toFile());
             localCache.saveArtifactFile(cacheResult, projectArtifact);
             LOGGER.debug("Saved directory artifact as zip: {} -> {}", originalFile, tempZip);
-            // Clean up temp file after it's been saved to cache
+        } finally {
             Files.deleteIfExists(tempZip);
-        } else {
-            LOGGER.info("Skipping empty directory artifact: {}", originalFile);
         }
     }
 
