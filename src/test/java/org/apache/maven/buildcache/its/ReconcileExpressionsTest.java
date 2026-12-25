@@ -116,7 +116,7 @@ class ReconcileExpressionsTest {
     void cacheInvalidatedWhenCustomPropertyChanges(Verifier verifier) throws VerificationException {
         verifier.setAutoclean(false);
 
-        // First build with default product.name
+        // First build with default custom.timestamp
         verifier.setLogFileName("../log-prop-1.txt");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
@@ -128,10 +128,11 @@ class ReconcileExpressionsTest {
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog(RESTORED_MESSAGE);
 
-        // Third build with different property value via command line
+        // Third build with different property value via command line. It must not be a property used in a filtered
+        // resource, as those are part of the cache key and never get as far as the reconciliation.
         verifier.setLogFileName("../log-prop-3.txt");
         verifier.getCliOptions().clear();
-        verifier.addCliOption("-Dproduct.name=DifferentProduct");
+        verifier.addCliOption("-Dcustom.timestamp=2025-01-01");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         // The property changed, so mojo parameters don't match
@@ -186,30 +187,30 @@ class ReconcileExpressionsTest {
     void expressionChangesTrackedAcrossBuilds(Verifier verifier) throws VerificationException {
         verifier.setAutoclean(false);
 
-        // Build 1: with environment=development (default)
+        // Build 1: with the default timestamp
         verifier.setLogFileName("../log-track-1.txt");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         verifyTextNotInLog(verifier, RESTORED_MESSAGE);
 
-        // Build 2: same environment - should use cache
+        // Build 2: same timestamp - should use cache
         verifier.setLogFileName("../log-track-2.txt");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog(RESTORED_MESSAGE);
 
-        // Build 3: change to production - should invalidate cache
+        // Build 3: change the timestamp - should invalidate cache
         verifier.setLogFileName("../log-track-3.txt");
         verifier.getCliOptions().clear();
-        verifier.addCliOption("-Dbuild.environment=production");
+        verifier.addCliOption("-Dcustom.timestamp=2025-01-01");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog("Plugin parameter mismatch found");
 
-        // Build 4: same production environment - should use cache
+        // Build 4: same changed timestamp - should use cache
         verifier.setLogFileName("../log-track-4.txt");
         verifier.getCliOptions().clear();
-        verifier.addCliOption("-Dbuild.environment=production");
+        verifier.addCliOption("-Dcustom.timestamp=2025-01-01");
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         // Note: May or may not use cache depending on how the cache key is calculated

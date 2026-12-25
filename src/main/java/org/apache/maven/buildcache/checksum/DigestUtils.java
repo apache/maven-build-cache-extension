@@ -129,7 +129,17 @@ public class DigestUtils {
         return item("pluginDependency", key, checksum.update(hash));
     }
 
-    private static String normalize(Path basedirPath, Path file) {
+    /**
+     * Records only the name and the hash: the value may be private, and the build info can be shared.
+     */
+    public static DigestItem filteredProperty(HashChecksum checksum, String name, String value) {
+        return item("filteredProperty", name, checksum.update(value.getBytes(UTF_8)));
+    }
+
+    /**
+     * Gives the path of a file relative to the project, with the same separators on every system.
+     */
+    public static String normalize(Path basedirPath, Path file) {
         return FilenameUtils.separatorsToUnix(relativize(basedirPath, file).toString());
     }
 

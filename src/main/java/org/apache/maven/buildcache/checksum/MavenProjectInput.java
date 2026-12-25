@@ -49,6 +49,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.Strings;
 import org.apache.maven.artifact.Artifact;
@@ -127,6 +131,11 @@ public class MavenProjectInput {
      */
     private static final String CACHE_PROCESS_PLUGINS = "maven.build.cache.processPlugins";
 
+    /**
+     * What Maven replaces in a filtered resource: {@code ${name}} or {@code @name@}
+     */
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^{}]+)}|@([^@\\s]+)(?=@)");
+
     private static final Logger LOGGER = LoggerFactory.getLogger(MavenProjectInput.class);
 
     private final MavenProject project;
@@ -188,15 +197,18 @@ public class MavenProjectInput {
 
         final String effectivePom = getEffectivePom(normalizedModelProvider.normalizedModel(project));
         final SortedSet<Path> inputFiles = getInputFiles();
+        final SortedMap<String, String> filteredProperties = getFilteredProperties(inputFiles);
         final SortedMap<String, String> dependenciesChecksum = getMutableDependencies();
         final SortedMap<String, String> pluginDependenciesChecksum = getMutablePluginDependencies();
 
         final long t1 = System.currentTimeMillis();
 
-        // hash items: effective pom + version + input files paths + input files contents + dependencies
+        // hash items: effective pom + version + input files paths + input files contents + filtered
+        // properties + dependencies
         final int count = 1
                 + (config.calculateProjectVersionChecksum() ? 1 : 0)
                 + 2 * inputFiles.size()
+                + filteredProperties.size()
                 + dependenciesChecksum.size()
                 + pluginDependenciesChecksum.size();
 
@@ -236,6 +248,10 @@ public class MavenProjectInput {
         }
         if (compareWithBaseline) {
             LOGGER.info("Source code: {}", sourcesMatched ? "MATCHED" : "OUT OF DATE");
+        }
+
+        for (Map.Entry<String, String> entry : filteredProperties.entrySet()) {
+            items.add(DigestUtils.filteredProperty(checksum, entry.getKey(), entry.getValue()));
         }
 
         boolean dependenciesMatched = true;
@@ -375,6 +391,10 @@ public class MavenProjectInput {
                     Paths.get(testResource.getDirectory()), projectGlob, recursive, false, collectedFiles, visitedDirs);
         }
 
+        for (String filter : build.getFilters()) {
+            startWalk(Paths.get(filter), projectGlob, recursive, false, collectedFiles, visitedDirs);
+        }
+
         Properties properties = project.getProperties();
         for (String name : properties.stringPropertyNames()) {
             if (name.startsWith(CACHE_INPUT_NAME) && !CACHE_INPUT_GLOB_NAME.equals(name)) {
@@ -425,6 +445,42 @@ public class MavenProjectInput {
         LOGGER.debug("Src input: {}", sorted);
 
         return sorted;
+    }
+
+    /**
+     * Finds the properties used in filtered resources. Their values are copied into the build output.
+     */
+    private SortedMap<String, String> getFilteredProperties(SortedSet<Path> inputFiles) throws IOException {
+        final List<Path> filteredDirs = Stream.concat(
+                        project.getBuild().getResources().stream(), project.getBuild().getTestResources().stream())
+                .filter(Resource::isFiltering)
+                .map(resource -> convertToAbsolutePath(Paths.get(resource.getDirectory())))
+                .collect(Collectors.toList());
+        final SortedMap<String, String> result = new TreeMap<>();
+        if (filteredDirs.isEmpty()) {
+            return result;
+        }
+        // the last one wins, as when Maven filters
+        final Properties properties = new Properties();
+        properties.putAll(project.getProperties());
+        properties.putAll(session.getSystemProperties());
+        properties.putAll(session.getUserProperties());
+        for (Path file : inputFiles) {
+            if (filteredDirs.stream().noneMatch(file::startsWith)) {
+                continue;
+            }
+            // this charset can read any file, even a binary one
+            final Matcher matcher =
+                    PLACEHOLDER.matcher(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
+            while (matcher.find()) {
+                final String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+                final String value = properties.getProperty(name);
+                if (value != null) {
+                    result.put(name, value);
+                }
+            }
+        }
+        return result;
     }
 
     private Path convertToAbsolutePath(Path path) {
