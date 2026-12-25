@@ -409,8 +409,7 @@ public class CacheControllerImpl implements CacheController {
 
         LOGGER.debug("Restore project artifacts");
         final Build build = cacheResult.getBuildInfo();
-        final CacheContext context = cacheResult.getContext();
-        final MavenProject project = context.getProject();
+        final MavenProject project = cacheResult.getContext().getProject();
         final ProjectCacheState state = getProjectState(project);
         ArtifactRestorationReport restorationReport = new ArtifactRestorationReport();
 
@@ -426,7 +425,7 @@ public class CacheControllerImpl implements CacheController {
                 restoredProjectArtifactIsDirectory = artifactInfo.isIsDirectory();
                 // TODO if remote is forced, probably need to refresh or reconcile all files
                 final Future<File> downloadTask =
-                        createDownloadTask(cacheResult, context, project, artifactInfo, originalVersion);
+                        createDownloadTask(cacheResult, project, artifactInfo, originalVersion);
                 restoredProjectArtifact = restoredArtifact(
                         project.getArtifact(),
                         artifactInfo.getType(),
@@ -452,15 +451,14 @@ public class CacheControllerImpl implements CacheController {
                             // Set this value before trying the restoration, to keep a trace of the attempt if it fails
                             restorationReport.setRestoredFilesInProjectDirectory(true);
                             // generated sources artifact
-                            final Path attachedArtifactFile =
-                                    localCache.getArtifactFile(context, cacheResult.getSource(), attachedArtifactInfo);
+                            final Path attachedArtifactFile = getCachedFile(cacheResult, attachedArtifactInfo);
                             restoreGeneratedSources(attachedArtifactInfo, attachedArtifactFile, project);
                             // Track this classifier as restored so save() includes it even with old timestamp
                             state.restoredOutputClassifiers.add(attachedArtifactInfo.getClassifier());
                         }
                     } else {
-                        Future<File> downloadTask = createDownloadTask(
-                                cacheResult, context, project, attachedArtifactInfo, originalVersion);
+                        Future<File> downloadTask =
+                                createDownloadTask(cacheResult, project, attachedArtifactInfo, originalVersion);
                         final RestoredArtifact restoredAttachedArtifact = restoredArtifact(
                                 restoredProjectArtifact == null ? project.getArtifact() : restoredProjectArtifact,
                                 attachedArtifactInfo.getType(),
@@ -656,18 +654,10 @@ public class CacheControllerImpl implements CacheController {
     }
 
     private Future<File> createDownloadTask(
-            CacheResult cacheResult,
-            CacheContext context,
-            MavenProject project,
-            Artifact artifact,
-            String originalVersion) {
+            CacheResult cacheResult, MavenProject project, Artifact artifact, String originalVersion) {
         final FutureTask<File> downloadTask = new FutureTask<>(() -> {
             LOGGER.debug("Downloading artifact {}", artifact.getArtifactId());
-            final Path artifactFile = localCache.getArtifactFile(context, cacheResult.getSource(), artifact);
-
-            if (!Files.exists(artifactFile)) {
-                throw new FileNotFoundException("Missing file for cached build, cannot restore. File: " + artifactFile);
-            }
+            final Path artifactFile = getCachedFile(cacheResult, artifact);
             LOGGER.debug("Downloaded artifact {} to: {}", artifact.getArtifactId(), artifactFile);
             return restoreArtifactHandler
                     .adjustArchiveArtifactVersion(project, originalVersion, artifactFile)
@@ -677,6 +667,27 @@ public class CacheControllerImpl implements CacheController {
             downloadTask.run();
         }
         return downloadTask;
+    }
+
+    /**
+     * Gets a file from the cache and checks that it is still the one that was saved.
+     */
+    private Path getCachedFile(CacheResult cacheResult, Artifact artifact) throws IOException {
+        final Path file = localCache.getArtifactFile(cacheResult.getContext(), cacheResult.getSource(), artifact);
+        if (!Files.exists(file)) {
+            throw new FileNotFoundException("Missing file for cached build, cannot restore. File: " + file);
+        }
+        // Entries saved by older versions have no hash for zipped directories
+        final String expectedHash = artifact.getFileHash();
+        if (expectedHash != null
+                && !expectedHash.equals(
+                        cacheConfig.getHashFactory().createAlgorithm().hash(file))) {
+            LOGGER.warn("Cached file is damaged and will not be used: {}", file);
+            // A downloaded file is never fetched again while it exists
+            Files.delete(file);
+            throw new IOException("Damaged file for cached build, cannot restore. File: " + file);
+        }
+        return file;
     }
 
     @Override
@@ -781,7 +792,7 @@ public class CacheControllerImpl implements CacheController {
 
             // Save project artifact file if it exists (created by package or compile phase)
             if (projectArtifact.getFile() != null) {
-                saveProjectArtifact(cacheResult, projectArtifact, project);
+                saveProjectArtifact(cacheResult, projectArtifact, projectArtifactDto, project);
             }
             for (org.apache.maven.artifact.Artifact attachedArtifact : attachedArtifacts) {
                 if (attachedArtifact.getFile() != null) {
@@ -827,12 +838,15 @@ public class CacheControllerImpl implements CacheController {
      * since Files.copy() cannot handle directories.
      */
     private void saveProjectArtifact(
-            CacheResult cacheResult, org.apache.maven.artifact.Artifact projectArtifact, MavenProject project)
+            CacheResult cacheResult,
+            org.apache.maven.artifact.Artifact projectArtifact,
+            Artifact projectArtifactDto,
+            MavenProject project)
             throws IOException {
         File originalFile = projectArtifact.getFile();
         try {
             if (originalFile.isDirectory()) {
-                saveDirectoryArtifact(cacheResult, projectArtifact, project, originalFile);
+                saveDirectoryArtifact(cacheResult, projectArtifact, projectArtifactDto, project, originalFile);
             } else {
                 // Regular file (JAR/WAR) - save directly
                 localCache.saveArtifactFile(cacheResult, projectArtifact);
@@ -849,6 +863,7 @@ public class CacheControllerImpl implements CacheController {
     private void saveDirectoryArtifact(
             CacheResult cacheResult,
             org.apache.maven.artifact.Artifact projectArtifact,
+            Artifact projectArtifactDto,
             MavenProject project,
             File originalFile)
             throws IOException {
@@ -862,6 +877,8 @@ public class CacheControllerImpl implements CacheController {
         if (hasFiles) {
             // Temporarily replace artifact file with zip for saving
             projectArtifact.setFile(tempZip.toFile());
+            projectArtifactDto.setFileHash(
+                    cacheConfig.getHashFactory().createAlgorithm().hash(tempZip));
             localCache.saveArtifactFile(cacheResult, projectArtifact);
             LOGGER.debug("Saved directory artifact as zip: {} -> {}", originalFile, tempZip);
             // Clean up temp file after it's been saved to cache
