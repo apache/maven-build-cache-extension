@@ -40,6 +40,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -189,11 +190,7 @@ public class CacheControllerImpl implements CacheController {
     @Override
     @Nonnull
     public CacheResult findCachedBuild(
-            MavenSession session,
-            MavenProject project,
-            List<MojoExecution> mojoExecutions,
-            Zone inputZone,
-            boolean skipCache) {
+            MavenSession session, MavenProject project, List<MojoExecution> mojoExecutions, boolean skipCache) {
         final LifecyclePhasesHelper lifecyclePhasesHelper = providerLifecyclePhasesHelper.get();
         final String highestPhase = lifecyclePhasesHelper.resolveHighestLifecyclePhase(project, mojoExecutions);
 
@@ -201,6 +198,20 @@ public class CacheControllerImpl implements CacheController {
             return empty();
         }
 
+        CacheResult bestResult = cacheConfig.getInputZones().stream()
+                .map(inputZone -> findCachedBuild(session, project, mojoExecutions, inputZone, skipCache))
+                .max(Comparator.comparing(CacheResult::isRestorable))
+                .orElseGet(CacheResult::empty);
+        cacheResults.put(getVersionlessProjectKey(project), bestResult);
+        return bestResult;
+    }
+
+    private CacheResult findCachedBuild(
+            MavenSession session,
+            MavenProject project,
+            List<MojoExecution> mojoExecutions,
+            Zone inputZone,
+            boolean skipCache) {
         String projectName = getVersionlessProjectKey(project);
 
         ProjectsInputInfo inputInfo = projectInputCalculator.calculateInput(project);
@@ -236,7 +247,6 @@ public class CacheControllerImpl implements CacheController {
             LOGGER.info(
                     "Project {} is marked as requiring force rebuild, will skip lookup in build cache", projectName);
         }
-        cacheResults.put(getVersionlessProjectKey(project, inputZone), result);
 
         return result;
     }
@@ -788,7 +798,7 @@ public class CacheControllerImpl implements CacheController {
                     hashFactory.getAlgorithm());
             populateGitInfo(build, session);
             build.getDto().set_final(cacheConfig.isSaveToRemoteFinal());
-            cacheResults.put(getVersionlessProjectKey(project, outputZone), CacheResult.rebuilt(cacheResult, build));
+            cacheResults.put(getVersionlessProjectKey(project), CacheResult.rebuilt(cacheResult, build));
 
             localCache.beforeSave(context, outputZone);
 
@@ -1194,7 +1204,8 @@ public class CacheControllerImpl implements CacheController {
                     projectReport.setUrl(remoteCache.getResourceUrl(context, result.getInputZone(), BUILDINFO_XML));
                 } else if (result.getSource() == CacheSource.BUILD && cacheConfig.isSaveToRemote()) {
                     projectReport.setSharedToRemote(true);
-                    projectReport.setUrl(remoteCache.getResourceUrl(context, result.getInputZone(), BUILDINFO_XML));
+                    projectReport.setUrl(
+                            remoteCache.getResourceUrl(context, cacheConfig.getOutputZone(), BUILDINFO_XML));
                 }
                 cacheReport.addProject(projectReport);
             }

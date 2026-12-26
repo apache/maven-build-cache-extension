@@ -34,11 +34,7 @@ import org.apache.maven.project.MavenProject;
 public interface CacheController {
 
     CacheResult findCachedBuild(
-            MavenSession session,
-            MavenProject project,
-            List<MojoExecution> mojoExecutions,
-            Zone inputZone,
-            boolean skipCache);
+            MavenSession session, MavenProject project, List<MojoExecution> mojoExecutions, boolean skipCache);
 
     ArtifactRestorationReport restoreProjectArtifacts(CacheResult cacheResult);
 

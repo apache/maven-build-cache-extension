@@ -260,7 +260,6 @@ class BuildCacheMojosExecutionStrategyTest {
             runner = mock(MojoExecutionRunner.class);
 
             when(cacheConfig.initialize()).thenReturn(CacheState.INITIALIZED);
-            when(cacheConfig.getInputZones()).thenReturn(Collections.singletonList(zone));
             when(lifecyclePhasesHelper.isLaterPhaseThanClean("compile")).thenReturn(true);
             when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(true));
         }
@@ -373,7 +372,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         private void lookupReturns(CacheResult result) {
-            when(cacheController.findCachedBuild(eq(session), eq(project), eq(mojoExecutions), eq(zone), anyBoolean()))
+            when(cacheController.findCachedBuild(eq(session), eq(project), eq(mojoExecutions), anyBoolean()))
                     .thenReturn(result);
         }
 
