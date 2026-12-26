@@ -33,7 +33,6 @@ import org.apache.maven.buildcache.MultiModuleSupport;
 import org.apache.maven.buildcache.NormalizedModelProvider;
 import org.apache.maven.buildcache.ProjectInputCalculator;
 import org.apache.maven.buildcache.RemoteCacheRepository;
-import org.apache.maven.buildcache.Zone;
 import org.apache.maven.buildcache.hash.HashFactory;
 import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.buildcache.xml.build.DigestItem;
@@ -190,20 +189,19 @@ class MavenProjectInputReactorAndSystemScopeRegressionTest {
 
         ProjectsInputInfo projectInfo = mock(ProjectsInputInfo.class);
         when(projectInfo.getChecksum()).thenReturn("reactorChecksum");
-        Zone zone = new Zone("default-zone");
-        when(projectInputCalculator.calculateInput(reactorProject, zone)).thenReturn(projectInfo);
+        when(projectInputCalculator.calculateInput(reactorProject)).thenReturn(projectInfo);
 
-        Method getMutableDependenciesHashes = MavenProjectInput.class.getDeclaredMethod(
-                "getMutableDependenciesHashes", String.class, List.class, Zone.class);
+        Method getMutableDependenciesHashes =
+                MavenProjectInput.class.getDeclaredMethod("getMutableDependenciesHashes", String.class, List.class);
         getMutableDependenciesHashes.setAccessible(true);
 
         SortedMap<String, String> hashes = (SortedMap<String, String>)
-                getMutableDependenciesHashes.invoke(mavenProjectInput, "", Collections.singletonList(dependency), zone);
+                getMutableDependenciesHashes.invoke(mavenProjectInput, "", Collections.singletonList(dependency));
 
         assertEquals("reactorChecksum", hashes.get("com.example:reactor-artifact:jar"));
 
         verify(repoSystem, never())
                 .resolveArtifact(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-        verify(projectInputCalculator).calculateInput(reactorProject, zone);
+        verify(projectInputCalculator).calculateInput(reactorProject);
     }
 }

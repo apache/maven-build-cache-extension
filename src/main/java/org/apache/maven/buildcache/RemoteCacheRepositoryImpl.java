@@ -308,7 +308,7 @@ public class RemoteCacheRepositoryImpl implements RemoteCacheRepository, Closeab
 
     @Nonnull
     @Override
-    public Optional<Build> findBaselineBuild(MavenProject project, Zone zone) {
+    public Optional<Build> findBaselineBuild(MavenProject project) {
         Optional<List<ProjectReport>> cachedProjectsHolder = findCacheInfo().map(CacheReport::getProjects);
 
         if (!cachedProjectsHolder.isPresent()) {
@@ -333,7 +333,11 @@ public class RemoteCacheRepositoryImpl implements RemoteCacheRepository, Closeab
             LOGGER.info("Retrieving baseline buildinfo: {}", url);
         } else {
             url = getResourceUrl(
-                    BUILDINFO_XML, project.getGroupId(), project.getArtifactId(), projectReport.getChecksum(), zone);
+                    BUILDINFO_XML,
+                    project.getGroupId(),
+                    project.getArtifactId(),
+                    projectReport.getChecksum(),
+                    cacheConfig.getInputZones().get(0));
             LOGGER.info("Baseline project record doesn't have url, trying default location {}", url);
         }
 

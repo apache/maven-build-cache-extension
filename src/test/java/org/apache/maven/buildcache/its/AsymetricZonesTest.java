@@ -23,8 +23,10 @@ import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
 import org.junit.jupiter.api.Test;
 
+import static org.apache.maven.buildcache.util.LogFileUtils.findLinesContainingTextsInLogs;
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.INPUT_ZONES;
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.OUTPUT_ZONE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author Réda Housni Alaoui
@@ -54,6 +56,10 @@ class AsymetricZonesTest {
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_1);
+        assertEquals(
+                1,
+                findLinesContainingTextsInLogs(verifier, "Project inputs calculated in")
+                        .size());
 
         verifier.getCliOptions().clear();
         verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2 + "," + ZONE_1);

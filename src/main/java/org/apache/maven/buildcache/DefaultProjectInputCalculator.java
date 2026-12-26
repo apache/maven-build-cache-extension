@@ -33,6 +33,7 @@ import org.apache.maven.buildcache.checksum.MavenProjectInput;
 import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.buildcache.xml.build.ProjectsInputInfo;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.lifecycle.internal.builder.BuilderCommon;
 import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.RepositorySystem;
 import org.slf4j.Logger;
@@ -75,14 +76,14 @@ public class DefaultProjectInputCalculator implements ProjectInputCalculator {
     }
 
     @Override
-    public ProjectsInputInfo calculateInput(MavenProject project, Zone inputZone) {
+    public ProjectsInputInfo calculateInput(MavenProject project) {
         LOGGER.info(
                 "Going to calculate checksum for project [groupId={}, artifactId={}, version={}]",
                 project.getGroupId(),
                 project.getArtifactId(),
                 project.getVersion());
 
-        String key = getKey(project, inputZone);
+        String key = BuilderCommon.getKey(project);
         // NOTE: Do not use ConcurrentHashMap.computeIfAbsent() here because of recursive calls
         // this could lead to runtime exception - IllegalStateException("Recursive update")
         // in jdk 8 the result of attempt to modify items with the same hash code could lead to infinite loop
@@ -90,12 +91,12 @@ public class DefaultProjectInputCalculator implements ProjectInputCalculator {
         if (projectsInputInfo != null) {
             return projectsInputInfo;
         }
-        projectsInputInfo = calculateInputInternal(key, project, inputZone);
+        projectsInputInfo = calculateInputInternal(key, project);
         checkSumMap.put(key, projectsInputInfo);
         return projectsInputInfo;
     }
 
-    private ProjectsInputInfo calculateInputInternal(String key, MavenProject project, Zone inputZone) {
+    private ProjectsInputInfo calculateInputInternal(String key, MavenProject project) {
         Set<String> projectsSet = CURRENTLY_CALCULATING.get();
 
         if (!projectsSet.add(key)) {
@@ -115,15 +116,11 @@ public class DefaultProjectInputCalculator implements ProjectInputCalculator {
                     repoSystem,
                     remoteCache,
                     artifactHandlerManager);
-            return input.calculateChecksum(inputZone);
+            return input.calculateChecksum();
         } catch (Exception e) {
             throw new RuntimeException("Failed to calculate checksums for " + project.getArtifactId(), e);
         } finally {
             projectsSet.remove(key);
         }
-    }
-
-    private static String getKey(MavenProject project, Zone inputZone) {
-        return project.getGroupId() + ':' + project.getArtifactId() + ':' + project.getVersion() + ':' + inputZone;
     }
 }

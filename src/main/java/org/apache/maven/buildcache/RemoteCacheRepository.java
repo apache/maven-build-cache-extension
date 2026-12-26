@@ -47,5 +47,5 @@ public interface RemoteCacheRepository extends CacheRepository {
     String getResourceUrl(CacheContext context, Zone zone, String filename);
 
     @Nonnull
-    Optional<Build> findBaselineBuild(MavenProject project, Zone zone);
+    Optional<Build> findBaselineBuild(MavenProject project);
 }

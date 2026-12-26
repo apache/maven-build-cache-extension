@@ -203,7 +203,7 @@ public class CacheControllerImpl implements CacheController {
 
         String projectName = getVersionlessProjectKey(project);
 
-        ProjectsInputInfo inputInfo = projectInputCalculator.calculateInput(project, inputZone);
+        ProjectsInputInfo inputInfo = projectInputCalculator.calculateInput(project);
 
         final CacheContext context = new CacheContext(project, inputInfo, session);
 
@@ -890,7 +890,7 @@ public class CacheControllerImpl implements CacheController {
 
     public void produceDiffReport(CacheResult cacheResult, Build build) {
         MavenProject project = cacheResult.getContext().getProject();
-        Optional<Build> baselineHolder = remoteCache.findBaselineBuild(project, cacheResult.getInputZone());
+        Optional<Build> baselineHolder = remoteCache.findBaselineBuild(project);
         if (baselineHolder.isPresent()) {
             Build baseline = baselineHolder.get();
             String outputDirectory = project.getBuild().getDirectory();

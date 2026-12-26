@@ -65,7 +65,7 @@ public class RemoteCacheRepositoryNoOp implements RemoteCacheRepository {
 
     @Nonnull
     @Override
-    public Optional<Build> findBaselineBuild(MavenProject project, Zone zone) {
+    public Optional<Build> findBaselineBuild(MavenProject project) {
         return Optional.empty();
     }
 }
