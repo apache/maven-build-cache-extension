@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.apache.commons.io.FileUtils;
@@ -242,22 +243,8 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
                 return;
             }
 
-            List<Path> cacheDirs = new ArrayList<>();
-            try (DirectoryStream<Path> paths = Files.newDirectoryStream(artifactCacheDir)) {
-                for (Path dir : paths) {
-                    if (Files.isDirectory(dir)
-                            && zone.ownsEntry(dir.getFileName().toString())) {
-                        cacheDirs.add(dir);
-                    }
-                }
-            }
-            int maxLocalBuildsCached = cacheConfig.getMaxLocalBuildsCached() - 1;
-            if (cacheDirs.size() > maxLocalBuildsCached) {
-                cacheDirs.sort(Comparator.comparing(LocalCacheRepositoryImpl::lastModifiedTime));
-                for (Path dir : cacheDirs.subList(0, cacheDirs.size() - maxLocalBuildsCached)) {
-                    FileUtils.deleteDirectory(dir.toFile());
-                }
-            }
+            evictOldEntries(
+                    artifactCacheDir, dir -> zone.ownsEntry(dir.getFileName().toString()));
             final Path path = localBuildDir(context, zone);
             if (Files.exists(path)) {
                 FileUtils.deleteDirectory(path.toFile());
@@ -267,6 +254,27 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
             throw new RuntimeException(
                     "Failed to cleanup local cache of " + artifactId + " on build failure, it might be inconsistent",
                     e);
+        }
+    }
+
+    /**
+     * Leaves room for the current entry by keeping one evictable entry less than the configured maximum.
+     */
+    private void evictOldEntries(Path artifactCacheDir, Predicate<Path> evictable) throws IOException {
+        List<Path> cacheDirs = new ArrayList<>();
+        try (DirectoryStream<Path> paths = Files.newDirectoryStream(artifactCacheDir)) {
+            for (Path dir : paths) {
+                if (Files.isDirectory(dir) && evictable.test(dir)) {
+                    cacheDirs.add(dir);
+                }
+            }
+        }
+        int maxLocalBuildsCached = cacheConfig.getMaxLocalBuildsCached() - 1;
+        if (cacheDirs.size() > maxLocalBuildsCached) {
+            cacheDirs.sort(Comparator.comparing(LocalCacheRepositoryImpl::lastModifiedTime));
+            for (Path dir : cacheDirs.subList(0, cacheDirs.size() - maxLocalBuildsCached)) {
+                FileUtils.deleteDirectory(dir.toFile());
+            }
         }
     }
 
@@ -374,8 +382,21 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
     }
 
     @Override
-    public void beforeSave(CacheContext environment, Zone outputZone) {
+    public void beforeSave(CacheContext environment, Zone outputZone) throws IOException {
         clearCache(environment, outputZone);
+        for (Zone inputZone : cacheConfig.getInputZones()) {
+            if (inputZone.equals(outputZone)) {
+                continue;
+            }
+            // Nothing is ever saved to a zone that is only read, but entries are downloaded into it
+            Path currentEntry = buildCacheDir(environment, inputZone);
+            if (Files.exists(currentEntry.getParent())) {
+                evictOldEntries(
+                        currentEntry.getParent(),
+                        dir -> !dir.equals(currentEntry)
+                                && inputZone.ownsEntry(dir.getFileName().toString()));
+            }
+        }
     }
 
     @Override

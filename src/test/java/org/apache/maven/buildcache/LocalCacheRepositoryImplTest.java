@@ -21,6 +21,7 @@ package org.apache.maven.buildcache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.buildcache.xml.XmlService;
@@ -39,6 +40,7 @@ import static org.mockito.Mockito.when;
 
 class LocalCacheRepositoryImplTest {
 
+    private CacheConfig cacheConfig;
     private LocalCacheRepositoryImpl repository;
     private CacheContext context;
     private Path defaultZoneEntry;
@@ -46,7 +48,7 @@ class LocalCacheRepositoryImplTest {
 
     @BeforeEach
     void setUp(@TempDir Path cacheLocation) throws IOException {
-        CacheConfig cacheConfig = mock(CacheConfig.class);
+        cacheConfig = mock(CacheConfig.class);
         when(cacheConfig.getLocalRepositoryLocation()).thenReturn(cacheLocation.toString());
         when(cacheConfig.getMaxLocalBuildsCached()).thenReturn(1);
         repository =
@@ -68,7 +70,7 @@ class LocalCacheRepositoryImplTest {
     }
 
     @Test
-    void savingToTheDefaultZoneOnlyEvictsItsOwnEntries() {
+    void savingToTheDefaultZoneOnlyEvictsItsOwnEntries() throws IOException {
         repository.beforeSave(context, Zone.DEFAULT);
 
         assertFalse(Files.exists(defaultZoneEntry));
@@ -76,10 +78,23 @@ class LocalCacheRepositoryImplTest {
     }
 
     @Test
-    void savingToANamedZoneOnlyEvictsItsOwnEntries() {
+    void savingToANamedZoneOnlyEvictsItsOwnEntries() throws IOException {
         repository.beforeSave(context, new Zone("ci"));
 
         assertTrue(Files.exists(defaultZoneEntry));
         assertFalse(Files.exists(ciZoneEntry));
+    }
+
+    @Test
+    void savingEvictsTheOldEntriesOfAZoneThatIsOnlyRead() throws IOException {
+        Zone ci = new Zone("ci");
+        Path currentCiZoneEntry = Files.createDirectories(ciZoneEntry.resolveSibling("new@ci"));
+        when(cacheConfig.getInputZones()).thenReturn(Arrays.asList(new Zone("dev"), ci));
+
+        repository.beforeSave(context, new Zone("dev"));
+
+        assertFalse(Files.exists(ciZoneEntry));
+        assertTrue(Files.exists(currentCiZoneEntry));
+        assertTrue(Files.exists(defaultZoneEntry));
     }
 }
