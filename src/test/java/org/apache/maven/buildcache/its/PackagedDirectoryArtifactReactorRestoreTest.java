@@ -89,4 +89,20 @@ class PackagedDirectoryArtifactReactorRestoreTest {
         verifier.verifyFilePresent(
                 "downstream/target/classes/org/apache/maven/caching/test/packageddir/downstream/Downstream.class");
     }
+
+    @Test
+    void partialRestoreWithAttachedClassesKeepsTheMainArtifact(Verifier verifier) throws Exception {
+        verifier.setAutoclean(false);
+        CacheITUtils.writeFile(
+                CacheITUtils.cacheConfigPath(verifier.getBasedir()),
+                "<cache><configuration><attachedOutputs><dirNames><dirName>classes</dirName></dirNames>"
+                        + "</attachedOutputs></configuration></cache>");
+
+        // The second build replaces the compile entry, the third one restores the new entry
+        for (String phase : Arrays.asList("compile", "verify", "verify")) {
+            verifier.executeGoals(Arrays.asList("clean", phase));
+            verifier.verifyErrorFreeLog();
+        }
+        verifier.verifyTextInLog("Skipping plugin execution (cached): resources:copy-resources");
+    }
 }

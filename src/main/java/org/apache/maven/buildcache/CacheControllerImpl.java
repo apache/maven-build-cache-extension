@@ -726,13 +726,6 @@ public class CacheControllerImpl implements CacheController {
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
         final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
-        // Same instance: if the compiler ran again, it has set its own file
-        final boolean onlyRestored =
-                state.restoredDirectory != null && state.restoredDirectory == projectArtifact.getFile();
-        if (onlyRestored) {
-            // This build did not produce the directory, so it is no reason to replace the cache entry
-            projectArtifact.setFile(null);
-        }
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -779,7 +772,10 @@ public class CacheControllerImpl implements CacheController {
             // are visible (stale files are moved to staging directory).
 
             // Check if project artifact is valid (exists and is correct type)
+            // A main artifact directory that was only restored is no reason to replace the entry.
+            // Same instance: a new compilation sets its own file.
             boolean hasArtifactFile = projectArtifact.getFile() != null
+                    && projectArtifact.getFile() != state.restoredDirectory
                     && projectArtifact.getFile().exists()
                     && (projectArtifact.getFile().isFile()
                             || (cacheCompile && projectArtifact.getFile().isDirectory()));
@@ -855,9 +851,6 @@ public class CacheControllerImpl implements CacheController {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
             state.restoredOutputClassifiers.clear();
-            if (onlyRestored) {
-                projectArtifact.setFile(state.restoredDirectory);
-            }
             state.restoredDirectory = null;
             // stagingDirectory is NOT cleared here - it's cleared in restoreStagedArtifacts()
         }
