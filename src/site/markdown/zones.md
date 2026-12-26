@@ -30,6 +30,9 @@ A build reads from its input zones and saves to its output zone:
 
 * The first input zone holding a complete result for the requested build wins. Without any, the first one holding a
   partial result does, and the build runs what is missing.
+* Only the winning zone is tried. If its result turns out to be unusable, for example because a
+  [reconciled](how-to.html) parameter like `skipTests` differs, the project is rebuilt even if another zone holds a usable
+  one.
 * Nothing is saved when the whole build was restored, whichever zone it came from.
 * A build only reads the zones it lists: add the output zone to the input zones to reuse its results.
 * `maxBuildsCached` and `maven.build.cache.remote.save.final` apply to each zone separately.
