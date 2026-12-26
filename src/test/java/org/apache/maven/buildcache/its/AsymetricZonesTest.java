@@ -18,6 +18,8 @@
  */
 package org.apache.maven.buildcache.its;
 
+import java.util.Arrays;
+
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
 import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
@@ -62,31 +64,34 @@ class AsymetricZonesTest {
                 1,
                 findLinesContainingTextsInLogs(verifier, "Project inputs calculated in")
                         .size());
-
-        verifier.getCliOptions().clear();
-        verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2 + "," + ZONE_1);
-        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
-        verifier.setLogFileName("../log-3.txt");
-        verifier.executeGoal("verify");
-        verifier.verifyErrorFreeLog();
-        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_2);
-
-        verifier.getCliOptions().clear();
-        verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2);
-        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
-        verifier.setLogFileName("../log-4.txt");
-        verifier.executeGoal("verify");
-        verifier.verifyErrorFreeLog();
-        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_2);
-
-        verifier.getCliOptions().clear();
-        verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_1);
-        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
-        verifier.setLogFileName("../log-5.txt");
-        verifier.executeGoal("verify");
-        verifier.verifyErrorFreeLog();
-        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_1);
         assertNotInLog(verifier, CACHE_SAVED);
+    }
+
+    @Test
+    void fullyRestoredBuildLeavesNoEntryBreakingALongerBuild(Verifier verifier) throws VerificationException {
+        verifier.setAutoclean(false);
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=ci");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=ci");
+        verifier.setLogFileName("../log-1.txt");
+        verifier.executeGoals(Arrays.asList("clean", "verify"));
+        verifier.verifyErrorFreeLog();
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=dev,ci");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=dev");
+        verifier.setLogFileName("../log-2.txt");
+        verifier.executeGoals(Arrays.asList("clean", "compile"));
+        verifier.verifyErrorFreeLog();
+        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone ci");
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=dev");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=dev");
+        verifier.setLogFileName("../log-3.txt");
+        verifier.executeGoals(Arrays.asList("clean", "verify"));
+        verifier.verifyErrorFreeLog();
     }
 
     @Test

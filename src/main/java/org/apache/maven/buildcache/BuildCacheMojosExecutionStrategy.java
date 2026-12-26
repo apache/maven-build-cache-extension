@@ -246,16 +246,12 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             boolean forkedExecution,
             boolean forkedSaveEligible,
             boolean restored) {
-        if (forkedExecution && !forkedSaveEligible) {
+        if ((forkedExecution && !forkedSaveEligible) || (result.isSuccess() && restored)) {
             return;
         }
         boolean skipSave = cacheConfig.isSkipSave() || MavenProjectInput.isSkipSave(project);
         if (skipSave) {
             LOGGER.debug("Cache saving is disabled.");
-        } else if (restored
-                && result.isSuccess()
-                && cacheController.findOutputZoneBuild(result, mojoExecutions).isSuccess()) {
-            LOGGER.debug("The output zone already holds this build, nothing to save.");
         } else if (cacheConfig.isMandatoryClean()
                 && lifecyclePhasesHelper
                         .getCleanSegment(project, mojoExecutions)
