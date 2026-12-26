@@ -79,7 +79,7 @@ class CacheControllerImplStagingTest {
         assertEquals("new", read(module, "classes/A.class"));
         assertFalse(Files.exists(target(module).resolve("classes/generated")));
         assertEquals("old", read(module, "test-classes/ATest.class"));
-        assertFalse(Files.exists(root.resolve("target/maven-build-cache-extension/org.example.module")));
+        assertFalse(Files.exists(root.resolve("target/maven-build-cache-extension/org.example/module")));
     }
 
     @Test
@@ -95,6 +95,21 @@ class CacheControllerImplStagingTest {
 
         controller.restoreStagedArtifacts(session, second);
         assertTrue(Files.exists(target(second).resolve("classes/A.class")));
+    }
+
+    @Test
+    void modulesWithSimilarCoordinatesAreLeftAlone() throws Exception {
+        MavenProject first = module("core.api");
+        MavenProject second = module("api");
+        second.setGroupId("org.example.core");
+        write(second, "classes/A.class", "old");
+
+        controller.stagePreExistingArtifacts(session, second);
+        controller.stagePreExistingArtifacts(session, first);
+        controller.restoreStagedArtifacts(session, first);
+        controller.restoreStagedArtifacts(session, second);
+
+        assertEquals("old", read(second, "classes/A.class"));
     }
 
     @Test
@@ -116,7 +131,7 @@ class CacheControllerImplStagingTest {
     @Test
     void leftoversOfAnInterruptedRunAreRemoved() throws Exception {
         MavenProject module = module("module");
-        Path leftover = root.resolve("target/maven-build-cache-extension/org.example.module/target/classes/A.class");
+        Path leftover = root.resolve("target/maven-build-cache-extension/org.example/module/target/classes/A.class");
         Files.createDirectories(leftover.getParent());
         Files.writeString(leftover, "interrupted");
 
@@ -124,7 +139,7 @@ class CacheControllerImplStagingTest {
         controller.restoreStagedArtifacts(session, module);
 
         assertFalse(Files.exists(target(module).resolve("classes")));
-        assertFalse(Files.exists(root.resolve("target/maven-build-cache-extension/org.example.module")));
+        assertFalse(Files.exists(root.resolve("target/maven-build-cache-extension/org.example/module")));
     }
 
     private MavenProject module(String name) {

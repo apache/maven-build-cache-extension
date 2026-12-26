@@ -1446,7 +1446,8 @@ public class CacheControllerImpl implements CacheController {
         return CacheUtils.getMultimoduleRoot(session)
                 .resolve("target")
                 .resolve("maven-build-cache-extension")
-                .resolve(project.getGroupId() + "." + project.getArtifactId());
+                .resolve(project.getGroupId())
+                .resolve(project.getArtifactId());
     }
 
     /**

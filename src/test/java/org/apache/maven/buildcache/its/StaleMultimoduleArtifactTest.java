@@ -99,7 +99,7 @@ class StaleMultimoduleArtifactTest {
         // 1. Restored (moved back to original location) - for unchanged files
         // 2. Discarded (deleted from staging) - for rebuilt files
         // So the staging directory should be empty or deleted
-        Path stagingDir = basedir.resolve("target/maven-build-cache-extension/org.example.module1");
+        Path stagingDir = basedir.resolve("target/maven-build-cache-extension/org.example/module1");
         assertFalse(
                 Files.exists(stagingDir),
                 "Staging directory should be deleted after all files are restored or discarded");
