@@ -486,10 +486,22 @@ class CacheConfigImplTest {
     @Test
     void testZoneNamesAreTrimmedAndEmptyOnesDropped() {
         when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn(" ci, , common,ci");
-        when(mockProperties.getProperty("maven.build.cache.outputZones")).thenReturn("ci ,");
 
         assertEquals(Arrays.asList(new Zone("ci"), new Zone("common")), testObject.getInputZones());
-        assertEquals(Collections.singletonList(new Zone("ci")), testObject.getOutputZones());
+    }
+
+    @Test
+    void testOutputZoneNameIsTrimmed() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn(" ci ");
+
+        assertEquals(new Zone("ci"), testObject.getOutputZone());
+    }
+
+    @Test
+    void testBlankOutputZoneIsTheDefaultZone() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn(" ");
+
+        assertEquals(new Zone("default-zone"), testObject.getOutputZone());
     }
 
     @Test

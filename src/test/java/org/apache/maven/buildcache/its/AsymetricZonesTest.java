@@ -24,7 +24,7 @@ import org.apache.maven.it.Verifier;
 import org.junit.jupiter.api.Test;
 
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.INPUT_ZONES;
-import static org.apache.maven.buildcache.xml.CacheConfigImpl.OUTPUT_ZONES;
+import static org.apache.maven.buildcache.xml.CacheConfigImpl.OUTPUT_ZONE;
 
 /**
  * @author Réda Housni Alaoui
@@ -42,14 +42,14 @@ class AsymetricZonesTest {
 
         verifier.getCliOptions().clear();
         verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_1);
-        verifier.addCliOption("-D" + OUTPUT_ZONES + "=" + ZONE_1);
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_1);
         verifier.setLogFileName("../log-1.txt");
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
 
         verifier.getCliOptions().clear();
         verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2 + "," + ZONE_1);
-        verifier.addCliOption("-D" + OUTPUT_ZONES + "=" + ZONE_2);
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
         verifier.setLogFileName("../log-2.txt");
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
@@ -57,7 +57,7 @@ class AsymetricZonesTest {
 
         verifier.getCliOptions().clear();
         verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2 + "," + ZONE_1);
-        verifier.addCliOption("-D" + OUTPUT_ZONES + "=" + ZONE_2);
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
         verifier.setLogFileName("../log-3.txt");
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
@@ -65,7 +65,7 @@ class AsymetricZonesTest {
 
         verifier.getCliOptions().clear();
         verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_2);
-        verifier.addCliOption("-D" + OUTPUT_ZONES + "=" + ZONE_2);
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
         verifier.setLogFileName("../log-4.txt");
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();

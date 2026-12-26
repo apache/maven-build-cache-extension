@@ -162,7 +162,7 @@ public interface CacheConfig {
 
     List<Zone> getInputZones();
 
-    List<Zone> getOutputZones();
+    Zone getOutputZone();
 
     /**
      * Flag to cache compile phase outputs (classes, test-classes, generated sources).
