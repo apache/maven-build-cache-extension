@@ -728,6 +728,7 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final CacheResult outputZoneResult = findOutputZoneBuild(cacheResult, mojoExecutions);
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -815,14 +816,14 @@ public class CacheControllerImpl implements CacheController {
 
             // Save project artifact file if it exists (created by package or compile phase)
             if (projectArtifact.getFile() != null) {
-                saveProjectArtifact(cacheResult, outputZone, projectArtifact, project);
+                saveProjectArtifact(outputZoneResult, outputZone, projectArtifact, project);
             }
             for (org.apache.maven.artifact.Artifact attachedArtifact : attachedArtifacts) {
                 if (attachedArtifact.getFile() != null) {
                     boolean storeArtifact =
                             isOutputArtifact(attachedArtifact.getFile().getName());
                     if (storeArtifact) {
-                        localCache.saveArtifactFile(cacheResult, outputZone, attachedArtifact);
+                        localCache.saveArtifactFile(outputZoneResult, outputZone, attachedArtifact);
                     } else {
                         LOGGER.debug(
                                 "Skipping attached project artifact '{}' = "
@@ -832,7 +833,7 @@ public class CacheControllerImpl implements CacheController {
                 }
             }
 
-            localCache.saveBuildInfo(cacheResult, outputZone, build);
+            localCache.saveBuildInfo(outputZoneResult, outputZone, build);
 
             if (cacheConfig.isBaselineDiffEnabled()) {
                 produceDiffReport(cacheResult, build);
