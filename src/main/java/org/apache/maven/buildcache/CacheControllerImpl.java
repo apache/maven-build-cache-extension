@@ -146,9 +146,9 @@ public class CacheControllerImpl implements CacheController {
         final Set<String> restoredOutputClassifiers = new HashSet<>();
 
         /**
-         * True if the cache entry has generated sources or extra outputs that were left out of the restore.
+         * The directory set as main artifact by the restore, so that other modules can use it.
          */
-        boolean outputsNotRestored;
+        File restoredDirectory;
 
         /**
          * Tracks the staging directory path where pre-existing artifacts are moved.
@@ -465,8 +465,6 @@ public class CacheControllerImpl implements CacheController {
                             restoreGeneratedSources(attachedArtifactInfo, attachedArtifactFile, project);
                             // Track this classifier as restored so save() includes it even with old timestamp
                             state.restoredOutputClassifiers.add(attachedArtifactInfo.getClassifier());
-                        } else {
-                            state.outputsNotRestored = true;
                         }
                     } else {
                         Future<File> downloadTask = createDownloadTask(
@@ -508,6 +506,7 @@ public class CacheControllerImpl implements CacheController {
                     File restoredFile = restoredProjectArtifact.getFile();
                     if (restoredFile != null && restoredFile.isDirectory()) {
                         project.getArtifact().setFile(restoredFile);
+                        state.restoredDirectory = restoredFile;
                     }
                 }
             }
@@ -521,8 +520,6 @@ public class CacheControllerImpl implements CacheController {
             restorationReport.setSuccess(true);
         } catch (Exception e) {
             LOGGER.debug("Cannot restore cache, continuing with normal build.", e);
-            // The normal build creates all the outputs again
-            state.outputsNotRestored = false;
         }
         return restorationReport;
     }
@@ -728,6 +725,14 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
+        // Same instance: if the compiler ran again, it has set its own file
+        final boolean onlyRestored =
+                state.restoredDirectory != null && state.restoredDirectory == projectArtifact.getFile();
+        if (onlyRestored) {
+            // This build did not produce the directory, so it is no reason to replace the cache entry
+            projectArtifact.setFile(null);
+        }
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -737,15 +742,6 @@ public class CacheControllerImpl implements CacheController {
 
             final HashFactory hashFactory = cacheConfig.getHashFactory();
             final HashAlgorithm algorithm = hashFactory.createAlgorithm();
-            final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
-
-            // A packaged build is still saved: having its jar in the cache matters more than the missing outputs
-            if (state.outputsNotRestored
-                    && projectArtifact.getFile() != null
-                    && projectArtifact.getFile().isDirectory()) {
-                LOGGER.info("Skipping cache save: the new entry would lose the outputs that were not restored");
-                return;
-            }
 
             // Cache compile outputs (classes, test-classes, generated sources) if enabled
             // This allows compile-only builds to create restorable cache entries
@@ -859,7 +855,10 @@ public class CacheControllerImpl implements CacheController {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
             state.restoredOutputClassifiers.clear();
-            state.outputsNotRestored = false;
+            if (onlyRestored) {
+                projectArtifact.setFile(state.restoredDirectory);
+            }
+            state.restoredDirectory = null;
             // stagingDirectory is NOT cleared here - it's cleared in restoreStagedArtifacts()
         }
     }
