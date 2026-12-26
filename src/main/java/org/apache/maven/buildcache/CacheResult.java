@@ -31,56 +31,56 @@ public class CacheResult {
     private final RestoreStatus status;
     private final Build build;
     private final CacheContext context;
-    private final Zone inputZone;
+    private final Zone zone;
 
-    private CacheResult(RestoreStatus status, Build build, CacheContext context, Zone inputZone) {
+    private CacheResult(RestoreStatus status, Build build, CacheContext context, Zone zone) {
         this.status = requireNonNull(status);
         this.build = build;
         this.context = context;
-        this.inputZone = inputZone;
+        this.zone = zone;
     }
 
-    public static CacheResult empty(CacheContext context, Zone inputZone) {
+    public static CacheResult empty(CacheContext context, Zone zone) {
         requireNonNull(context);
-        requireNonNull(inputZone);
-        return new CacheResult(RestoreStatus.EMPTY, null, context, inputZone);
+        requireNonNull(zone);
+        return new CacheResult(RestoreStatus.EMPTY, null, context, zone);
     }
 
     public static CacheResult empty() {
         return new CacheResult(RestoreStatus.EMPTY, null, null, null);
     }
 
-    public static CacheResult failure(Build build, CacheContext context, Zone inputZone) {
+    public static CacheResult failure(Build build, CacheContext context, Zone zone) {
         requireNonNull(build);
         requireNonNull(context);
-        requireNonNull(inputZone);
-        return new CacheResult(RestoreStatus.FAILURE, build, context, inputZone);
+        requireNonNull(zone);
+        return new CacheResult(RestoreStatus.FAILURE, build, context, zone);
     }
 
-    public static CacheResult success(Build build, CacheContext context, Zone inputZone) {
+    public static CacheResult success(Build build, CacheContext context, Zone zone) {
         requireNonNull(build);
         requireNonNull(context);
-        requireNonNull(inputZone);
-        return new CacheResult(RestoreStatus.SUCCESS, build, context, inputZone);
+        requireNonNull(zone);
+        return new CacheResult(RestoreStatus.SUCCESS, build, context, zone);
     }
 
-    public static CacheResult partialSuccess(Build build, CacheContext context, Zone inputZone) {
+    public static CacheResult partialSuccess(Build build, CacheContext context, Zone zone) {
         requireNonNull(build);
         requireNonNull(context);
-        requireNonNull(inputZone);
-        return new CacheResult(RestoreStatus.PARTIAL, build, context, inputZone);
+        requireNonNull(zone);
+        return new CacheResult(RestoreStatus.PARTIAL, build, context, zone);
     }
 
-    public static CacheResult failure(CacheContext context, Zone inputZone) {
+    public static CacheResult failure(CacheContext context, Zone zone) {
         requireNonNull(context);
-        requireNonNull(inputZone);
-        return new CacheResult(RestoreStatus.FAILURE, null, context, inputZone);
+        requireNonNull(zone);
+        return new CacheResult(RestoreStatus.FAILURE, null, context, zone);
     }
 
     public static CacheResult rebuilt(CacheResult original, Build build) {
         requireNonNull(original);
         requireNonNull(build);
-        return new CacheResult(original.status, build, original.context, original.inputZone);
+        return new CacheResult(original.status, build, original.context, original.zone);
     }
 
     /**
@@ -123,7 +123,7 @@ public class CacheResult {
         return build != null && build.getDto().is_final();
     }
 
-    public Zone getInputZone() {
-        return inputZone;
+    public Zone getZone() {
+        return zone;
     }
 }

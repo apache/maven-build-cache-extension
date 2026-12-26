@@ -165,8 +165,8 @@ public class RemoteCacheRepositoryImpl implements RemoteCacheRepository, Closeab
 
     @Nonnull
     @Override
-    public Optional<Build> findBuild(CacheContext context, Zone inputZone) throws IOException {
-        final String resourceUrl = getResourceUrl(context, inputZone, BUILDINFO_XML);
+    public Optional<Build> findBuild(CacheContext context, Zone zone) throws IOException {
+        final String resourceUrl = getResourceUrl(context, zone, BUILDINFO_XML);
         return getResourceContent(resourceUrl)
                 .map(content -> new Build(xmlService.loadBuild(content), CacheSource.REMOTE));
     }

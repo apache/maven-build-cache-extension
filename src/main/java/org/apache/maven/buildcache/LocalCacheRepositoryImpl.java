@@ -121,8 +121,8 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
 
     @Nonnull
     @Override
-    public Optional<Build> findBuild(CacheContext context, Zone inputZone) throws IOException {
-        Path buildInfoPath = remoteBuildPath(context, inputZone, BUILDINFO_XML);
+    public Optional<Build> findBuild(CacheContext context, Zone zone) throws IOException {
+        Path buildInfoPath = remoteBuildPath(context, zone, BUILDINFO_XML);
         LOGGER.debug("Checking if build is already downloaded: {}", buildInfoPath);
 
         boolean localCopyExists = Files.exists(buildInfoPath);
@@ -149,7 +149,7 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
         // repeated 404 lookups; when a local copy exists we must re-check the remote
         // because it may have been updated — see issue #463).
         try {
-            Path lookupInfoPath = remoteBuildPath(context, inputZone, LOOKUPINFO_XML);
+            Path lookupInfoPath = remoteBuildPath(context, zone, LOOKUPINFO_XML);
             if (!localCopyExists && Files.exists(lookupInfoPath)) {
                 final BasicFileAttributes fileAttributes =
                         Files.readAttributes(lookupInfoPath, BasicFileAttributes.class);
@@ -172,7 +172,7 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
                 }
             }
 
-            final Optional<Build> remoteBuild = remoteRepository.findBuild(context, inputZone);
+            final Optional<Build> remoteBuild = remoteRepository.findBuild(context, zone);
             if (remoteBuild.isPresent()) {
                 if (localCopyExists) {
                     // Compare buildTime: use whichever entry is newer

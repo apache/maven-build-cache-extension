@@ -34,7 +34,7 @@ import org.apache.maven.execution.MavenSession;
 public interface CacheRepository {
 
     @Nonnull
-    Optional<Build> findBuild(CacheContext context, Zone inputZone) throws IOException;
+    Optional<Build> findBuild(CacheContext context, Zone zone) throws IOException;
 
     void saveBuildInfo(CacheResult cacheResult, Zone outputZone, Build build) throws IOException;
 

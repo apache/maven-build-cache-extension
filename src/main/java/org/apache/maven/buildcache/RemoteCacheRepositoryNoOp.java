@@ -38,7 +38,7 @@ public class RemoteCacheRepositoryNoOp implements RemoteCacheRepository {
 
     @Nonnull
     @Override
-    public Optional<Build> findBuild(CacheContext context, Zone inputZone) throws IOException {
+    public Optional<Build> findBuild(CacheContext context, Zone zone) throws IOException {
         return Optional.empty();
     }
 
