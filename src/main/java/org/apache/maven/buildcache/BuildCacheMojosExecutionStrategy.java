@@ -265,7 +265,7 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
                     getVersionlessProjectKey(project));
         } else {
             final Map<String, MojoExecutionEvent> executionEvents = mojoListener.getProjectExecutions(project);
-            cacheController.save(result, mojoExecutions, executionEvents, cacheConfig.getOutputZone());
+            cacheController.save(result, mojoExecutions, executionEvents);
         }
     }
 

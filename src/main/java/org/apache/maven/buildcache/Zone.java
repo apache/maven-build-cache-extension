@@ -23,11 +23,7 @@ import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 
 /**
- * A named partition of the cache for one project checksum. A build restores from the first of
- * its input zones holding a full hit, or else a partial one, then saves its result into its output zone unless
- * that zone already holds it, so several final states (e.g. one per CI test group) can coexist under the same checksum.
- *
- * @author Réda Housni Alaoui
+ * A named partition of the cache. Each zone holds its own entry for a given project checksum.
  */
 public class Zone {
 
@@ -45,10 +41,6 @@ public class Zone {
                     + "': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'");
         }
         this.name = name;
-    }
-
-    public String value() {
-        return name;
     }
 
     /**

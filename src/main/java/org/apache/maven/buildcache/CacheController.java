@@ -61,7 +61,7 @@ public interface CacheController {
     boolean canRestoreForkedOutputs(CacheResult cacheResult, MavenProject project, List<MojoExecution> mojoExecutions);
 
     /**
-     * Tells whether a forked lifecycle may save its build. Entries are keyed by checksum alone, so a fork that
+     * Tells whether a forked lifecycle may save its build. A zone holds one entry per checksum, so a fork that
      * stopped early (e.g. {@code jetty:run} at {@code test-compile}) must not overwrite a fuller entry (e.g.
      * from {@code mvn install}). True only when nothing is cached yet, or the fork got further than the existing
      * entry.
@@ -76,8 +76,7 @@ public interface CacheController {
     void save(
             CacheResult cacheResult,
             List<MojoExecution> mojoExecutions,
-            Map<String, MojoExecutionEvent> executionEvents,
-            Zone outputZone);
+            Map<String, MojoExecutionEvent> executionEvents);
 
     boolean isForcedExecution(MavenProject project, MojoExecution execution);
 

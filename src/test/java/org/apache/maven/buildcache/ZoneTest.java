@@ -30,7 +30,7 @@ class ZoneTest {
     @ParameterizedTest
     @ValueSource(strings = {"ci", "default-zone", "test_group-1", "1.3.x"})
     void acceptsNamesMadeOfLettersDigitsAndSeparators(String name) {
-        assertEquals(name, new Zone(name).value());
+        assertEquals(name, new Zone(name).toString());
     }
 
     @ParameterizedTest

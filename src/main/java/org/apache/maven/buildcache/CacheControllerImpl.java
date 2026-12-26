@@ -572,7 +572,7 @@ public class CacheControllerImpl implements CacheController {
     @Override
     public boolean canSaveForkedBuild(
             CacheResult cacheResult, MavenProject project, List<MojoExecution> mojoExecutions) {
-        // Never overwrite an entry that already reached a later phase (entries are keyed by checksum alone):
+        // Never overwrite an entry that already reached a later phase (a zone holds one entry per checksum):
         // save only when nothing is cached yet, or the fork got further than what's there.
         final Build existing = cacheResult.getBuildInfo();
         if (existing == null) {
@@ -716,8 +716,7 @@ public class CacheControllerImpl implements CacheController {
     public void save(
             CacheResult cacheResult,
             List<MojoExecution> mojoExecutions,
-            Map<String, MojoExecutionEvent> executionEvents,
-            Zone outputZone) {
+            Map<String, MojoExecutionEvent> executionEvents) {
         CacheContext context = cacheResult.getContext();
 
         if (context == null || context.getInputInfo() == null) {
@@ -728,6 +727,7 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final Zone outputZone = cacheConfig.getOutputZone();
         final CacheResult outputZoneResult = findOutputZoneBuild(cacheResult, mojoExecutions);
         try {
             state.attachedResourcesPathsById.clear();
