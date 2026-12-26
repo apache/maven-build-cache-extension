@@ -88,4 +88,31 @@ class AsymetricZonesTest {
         verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_1);
         assertNotInLog(verifier, CACHE_SAVED);
     }
+
+    @Test
+    void fullHitWinsOverPartialHitOfAnEarlierZone(Verifier verifier) throws VerificationException {
+        verifier.setAutoclean(false);
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=partial");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=partial");
+        verifier.setLogFileName("../log-1.txt");
+        verifier.executeGoal("compile");
+        verifier.verifyErrorFreeLog();
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=full");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=full");
+        verifier.setLogFileName("../log-2.txt");
+        verifier.executeGoal("verify");
+        verifier.verifyErrorFreeLog();
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=partial,full");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=full");
+        verifier.setLogFileName("../log-3.txt");
+        verifier.executeGoal("verify");
+        verifier.verifyErrorFreeLog();
+        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone full");
+    }
 }

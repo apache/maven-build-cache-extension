@@ -204,7 +204,7 @@ public class CacheControllerImpl implements CacheController {
         }
         CacheResult bestResult = cacheConfig.getInputZones().stream()
                 .map(inputZone -> findCachedBuild(session, project, mojoExecutions, inputZone, skipCache))
-                .max(Comparator.comparing(CacheResult::isRestorable))
+                .max(Comparator.comparing(CacheResult::getStatus))
                 .orElseGet(CacheResult::empty);
         if (bestResult.getBuildInfo() != null) {
             LOGGER.info(
