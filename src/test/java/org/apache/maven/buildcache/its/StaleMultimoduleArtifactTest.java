@@ -19,11 +19,13 @@
 package org.apache.maven.buildcache.its;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
@@ -69,11 +71,11 @@ class StaleMultimoduleArtifactTest {
         // 1. Modifying source file (simulates different source version)
         // 2. Making class file appear OLDER than build start time (stale)
         Path sourceFile = basedir.resolve("module1/src/main/java/org/example/Module1.java");
-        String content = new String(Files.readAllBytes(sourceFile), "UTF-8");
-        Files.write(sourceFile, content.replace("Version A", "Version B").getBytes("UTF-8"));
+        String content = new String(Files.readAllBytes(sourceFile), StandardCharsets.UTF_8);
+        Files.write(sourceFile, content.replace("Version A", "Version B").getBytes(StandardCharsets.UTF_8));
 
         // Backdate the class file to simulate stale artifact from previous build
-        FileTime oldTime = FileTime.from(Instant.now().minusSeconds(3600)); // 1 hour ago
+        FileTime oldTime = FileTime.from(Instant.now().minus(1, ChronoUnit.HOURS));
         Files.setLastModifiedTime(module1Class, oldTime);
 
         // Build without clean (simulates developer workflow)

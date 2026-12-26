@@ -19,9 +19,11 @@
 package org.apache.maven.buildcache.its.versioning;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
@@ -82,13 +84,13 @@ class SnapshotVersionBumpCacheHitTest {
 
     private static void bumpVersionInProjectPoms(String basedir, String oldVersion, String newVersion)
             throws IOException {
-        try (java.util.stream.Stream<Path> walk = Files.walk(Paths.get(basedir))) {
+        try (Stream<Path> walk = Files.walk(Paths.get(basedir))) {
             walk.filter(p -> p.getFileName().toString().equals("pom.xml")).forEach(pom -> {
                 try {
-                    String content = new String(Files.readAllBytes(pom), java.nio.charset.StandardCharsets.UTF_8);
+                    String content = new String(Files.readAllBytes(pom), StandardCharsets.UTF_8);
                     if (content.contains(oldVersion)) {
                         content = content.replace(oldVersion, newVersion);
-                        Files.write(pom, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        Files.write(pom, content.getBytes(StandardCharsets.UTF_8));
                     }
                 } catch (IOException e) {
                     throw new RuntimeException(e);

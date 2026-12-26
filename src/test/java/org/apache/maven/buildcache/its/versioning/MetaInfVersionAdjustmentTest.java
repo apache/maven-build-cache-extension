@@ -21,11 +21,13 @@ package org.apache.maven.buildcache.its.versioning;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
 import org.apache.maven.buildcache.its.ReferenceProjectBootstrap;
 import org.apache.maven.it.Verifier;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -79,10 +81,10 @@ class MetaInfVersionAdjustmentTest {
         // Verify the JAR exists in target/ after restoration
         Path targetDir = Paths.get(verifier.getBasedir(), "target");
         boolean jarExists;
-        try (java.util.stream.Stream<Path> walk = Files.walk(targetDir)) {
+        try (Stream<Path> walk = Files.walk(targetDir)) {
             jarExists = walk.anyMatch(
                     p -> p.toString().endsWith(".jar") && !p.toString().contains("-sources"));
         }
-        org.junit.jupiter.api.Assertions.assertTrue(jarExists, "JAR must exist in target/ after cache restore");
+        Assertions.assertTrue(jarExists, "JAR must exist in target/ after cache restore");
     }
 }

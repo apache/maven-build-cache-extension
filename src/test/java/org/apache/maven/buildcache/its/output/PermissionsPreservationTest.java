@@ -23,6 +23,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.apache.maven.buildcache.its.CacheITUtils;
 import org.apache.maven.buildcache.its.MavenSetup;
@@ -86,7 +87,7 @@ class PermissionsPreservationTest {
         // Verify permissions on the restored JAR
         Path targetDir = Paths.get(verifier.getBasedir(), "target");
         Path restoredJar = null;
-        try (java.util.stream.Stream<Path> walk = Files.walk(targetDir)) {
+        try (Stream<Path> walk = Files.walk(targetDir)) {
             restoredJar = walk.filter(
                             p -> p.toString().endsWith(".jar") && !p.toString().contains("-sources"))
                     .findFirst()

@@ -18,6 +18,7 @@
  */
 package org.apache.maven.buildcache.checksum;
 
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,7 @@ import org.apache.maven.buildcache.ProjectInputCalculator;
 import org.apache.maven.buildcache.RemoteCacheRepository;
 import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.RepositorySystem;
@@ -114,24 +116,24 @@ class MavenProjectInputSnapshotResolutionTest {
         when(project.getProperties()).thenReturn(new Properties());
         when(config.getDefaultGlob()).thenReturn("*");
         when(config.isProcessPlugins()).thenReturn("false");
-        when(config.getGlobalExcludePaths()).thenReturn(new java.util.ArrayList<>());
+        when(config.getGlobalExcludePaths()).thenReturn(new ArrayList<>());
         when(config.calculateProjectVersionChecksum()).thenReturn(Boolean.FALSE);
 
         // Mock the build object that MavenProjectInput constructor needs
-        org.apache.maven.model.Build build = new org.apache.maven.model.Build();
+        Build build = new Build();
         build.setDirectory(tempDir.toString());
         build.setOutputDirectory(tempDir.resolve("target/classes").toString());
         build.setTestOutputDirectory(tempDir.resolve("target/test-classes").toString());
         build.setSourceDirectory(tempDir.resolve("src/main/java").toString());
         build.setTestSourceDirectory(tempDir.resolve("src/test/java").toString());
-        build.setResources(new java.util.ArrayList<>());
-        build.setTestResources(new java.util.ArrayList<>());
+        build.setResources(new ArrayList<>());
+        build.setTestResources(new ArrayList<>());
         when(project.getBuild()).thenReturn(build);
 
         // Mock additional project methods that might be needed
-        when(project.getDependencies()).thenReturn(new java.util.ArrayList<>());
-        when(project.getBuildPlugins()).thenReturn(new java.util.ArrayList<>());
-        when(project.getModules()).thenReturn(new java.util.ArrayList<>());
+        when(project.getDependencies()).thenReturn(new ArrayList<>());
+        when(project.getBuildPlugins()).thenReturn(new ArrayList<>());
+        when(project.getModules()).thenReturn(new ArrayList<>());
         when(project.getPackaging()).thenReturn("jar");
 
         // Create the actual MavenProjectInput instance
@@ -177,8 +179,7 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        java.lang.reflect.Method resolveArtifactMethod =
-                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
@@ -242,8 +243,7 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        java.lang.reflect.Method resolveArtifactMethod =
-                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
@@ -307,8 +307,7 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        java.lang.reflect.Method resolveArtifactMethod =
-                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
