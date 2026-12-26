@@ -59,6 +59,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.io.file.PathUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.mutable.MutableBoolean;
@@ -333,14 +334,17 @@ public class CacheControllerImpl implements CacheController {
     private UnaryOperator<File> createRestorationToDiskConsumer(final MavenProject project, final Artifact artifact) {
 
         if (cacheConfig.isRestoreOnDiskArtifacts() && MavenProjectInput.isRestoreOnDiskArtifacts(project)) {
-            Path restorationPath = project.getBasedir().toPath().resolve(artifact.getFilePath());
+            Path restorationPath = project.getBasedir()
+                    .toPath()
+                    .resolve(artifact.getFilePath())
+                    .normalize();
             final AtomicBoolean restored = new AtomicBoolean(false);
             return file -> {
                 // Set to restored even if it fails later, we don't want multiple try
                 if (restored.compareAndSet(false, true)) {
                     verifyRestorationInsideProject(project, restorationPath);
                     try {
-                        restoreArtifactToDisk(file, artifact, restorationPath);
+                        restoreArtifactToDisk(project, file, artifact, restorationPath);
                     } catch (IOException e) {
                         LOGGER.error("Cannot restore file " + artifact.getFileName(), e);
                         throw new RuntimeException(e);
@@ -357,23 +361,29 @@ public class CacheControllerImpl implements CacheController {
      * Restores an artifact from cache to disk, handling both regular files and directory artifacts.
      * Directory artifacts (cached as zips) are unzipped back to their original directory structure.
      */
-    private void restoreArtifactToDisk(File cachedFile, Artifact artifact, Path restorationPath) throws IOException {
+    private void restoreArtifactToDisk(MavenProject project, File cachedFile, Artifact artifact, Path restorationPath)
+            throws IOException {
         // Check the explicit isDirectory flag set during save.
         // Directory artifacts (e.g., target/classes) are saved as zips and need to be unzipped on restore.
         if (artifact.isIsDirectory()) {
-            restoreDirectoryArtifact(cachedFile, artifact, restorationPath);
+            restoreDirectoryArtifact(project, cachedFile, artifact, restorationPath);
         } else {
             restoreRegularFileArtifact(cachedFile, artifact, restorationPath);
         }
     }
 
     /**
-     * Restores a directory artifact by unzipping the cached zip file.
+     * Restores a directory artifact by unzipping the cached zip file. The directory is emptied first.
      */
-    private void restoreDirectoryArtifact(File cachedZip, Artifact artifact, Path restorationPath) throws IOException {
-        if (!Files.exists(restorationPath)) {
-            Files.createDirectories(restorationPath);
+    private void restoreDirectoryArtifact(MavenProject project, File cachedZip, Artifact artifact, Path restorationPath)
+            throws IOException {
+        // Files left by another build would end up in the jar. Only clean inside target, as a custom output directory
+        // could also hold sources.
+        final Path targetDir = Paths.get(project.getBuild().getDirectory()).normalize();
+        if (restorationPath.startsWith(targetDir) && !restorationPath.equals(targetDir)) {
+            PathUtils.delete(restorationPath);
         }
+        Files.createDirectories(restorationPath);
         // Give restored files fresh timestamps, as restoreRegularFileArtifact does. Downstream compilers decide
         // whether to recompile by comparing timestamps, so restoring an older version of these classes with its
         // original timestamps would leave modules compiled against a different version of them.
@@ -755,6 +765,15 @@ public class CacheControllerImpl implements CacheController {
                 LOGGER.info(
                         "Skipping cache save: no artifacts to save ({}only metadata present)",
                         cacheCompile ? "" : "cacheCompile=false, ");
+                return;
+            }
+
+            if (hasArtifactFile
+                    && projectArtifact.getFile().isDirectory()
+                    && !hasFiles(projectArtifact.getFile().toPath())
+                    && hasSourceFiles(project.getCompileSourceRoots())) {
+                // The compilation may have failed without failing the build, so the next build must compile again
+                LOGGER.info("Skipping cache save: {} is empty but the module has sources", projectArtifact.getFile());
                 return;
             }
 

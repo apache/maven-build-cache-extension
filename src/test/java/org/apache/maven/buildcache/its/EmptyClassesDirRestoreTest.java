@@ -25,14 +25,17 @@ import java.util.Arrays;
 
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
 import org.apache.maven.buildcache.util.LogFileUtils;
+import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 /**
- * A module whose target/classes is empty must still restore from cache.
+ * A module without sources can have an empty target/classes, and must still restore from cache.
  *
- * <p>The compiler sets that empty directory as the main artifact. It is saved as an empty zip, so that a missing
- * zip can only mean that the entry is broken.
+ * <p>The directory is saved as an empty zip, so that a missing zip can only mean that the entry is broken. When the
+ * module has sources, nothing is saved: the compilation may have failed.
  */
 @IntegrationTest("src/test/projects/empty-classes-dir")
 class EmptyClassesDirRestoreTest {
@@ -59,11 +62,36 @@ class EmptyClassesDirRestoreTest {
         CacheITUtils.assertNotInLog(verifier, CANNOT_RESTORE);
         verifier.verifyFilePresent("target/classes");
 
+        // Without a clean, a file left by another build must not survive the restore
+        CacheITUtils.writeFile(Paths.get(verifier.getBasedir(), "target", "classes", "Old.class"), "old");
+        verifier.setLogFileName("../log-old-class.txt");
+        verifier.executeGoal("compile");
+        verifier.verifyErrorFreeLog();
+        CacheITUtils.assertNotInLog(verifier, CANNOT_RESTORE);
+        verifier.verifyFileNotPresent("target/classes/Old.class");
+
         // The zip gets lost, for example because its upload failed: rebuild instead of restoring an empty directory
         Files.delete(cachedZip);
         verifier.setLogFileName("../log-3.txt");
         verifier.executeGoals(Arrays.asList("clean", "compile"));
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog(CANNOT_RESTORE);
+    }
+
+    @Test
+    void failedCompilationIsNotRestored(Verifier verifier) throws Exception {
+        verifier.setAutoclean(false);
+        CacheITUtils.writeFile(
+                Paths.get(verifier.getBasedir(), "src", "main", "java", "Broken.java"), "class Broken {");
+
+        verifier.setLogFileName("../log-ignored-error.txt");
+        verifier.addCliOption("-Dmaven.compiler.failOnError=false");
+        verifier.executeGoals(Arrays.asList("clean", "compile"));
+
+        verifier.setLogFileName("../log-error.txt");
+        verifier.getCliOptions().clear();
+        assertThrows(VerificationException.class, () -> verifier.executeGoals(Arrays.asList("clean", "compile")));
+        CacheITUtils.assertNotInLog(verifier, "Found cached build");
+        verifier.verifyTextInLog("COMPILATION ERROR");
     }
 }
