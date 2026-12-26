@@ -36,7 +36,12 @@ class ZoneTest {
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "ci,common", "ci common", ".", "..", "../ci", "ci/common", "ci\\common"})
     void rejectsOtherNames(String name) {
-        assertThrows(IllegalArgumentException.class, () -> new Zone(name));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> new Zone(name));
+
+        assertEquals(
+                "Invalid cache zone name '" + name
+                        + "': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'",
+                exception.getMessage());
     }
 
     @Test

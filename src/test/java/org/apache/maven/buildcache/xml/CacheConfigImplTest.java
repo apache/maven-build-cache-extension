@@ -509,14 +509,22 @@ class CacheConfigImplTest {
     void testInvalidOutputZoneFailsInitialization() {
         when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn("ci,common");
 
-        assertThrows(IllegalArgumentException.class, testObject::initialize);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, testObject::initialize);
+
+        assertEquals(
+                "Invalid cache zone name 'ci,common': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'",
+                exception.getMessage());
     }
 
     @Test
     void testInvalidInputZoneFailsInitialization() {
         when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn("ci,../common");
 
-        assertThrows(IllegalArgumentException.class, testObject::initialize);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, testObject::initialize);
+
+        assertEquals(
+                "Invalid cache zone name '../common': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'",
+                exception.getMessage());
     }
 
     @Test

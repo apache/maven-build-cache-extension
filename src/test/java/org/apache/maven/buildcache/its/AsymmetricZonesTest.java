@@ -32,11 +32,8 @@ import static org.apache.maven.buildcache.xml.CacheConfigImpl.INPUT_ZONES;
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.OUTPUT_ZONE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * @author Réda Housni Alaoui
- */
-@IntegrationTest("src/test/projects/asymetric-zones")
-class AsymetricZonesTest {
+@IntegrationTest("src/test/projects/build-extension")
+class AsymmetricZonesTest {
 
     private static final String PROJECT_NAME = "org.apache.maven.caching.test.simple:simple";
     private static final String ZONE_1 = "zone1";
@@ -119,5 +116,27 @@ class AsymetricZonesTest {
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone full");
+    }
+
+    @Test
+    void firstZoneWinsBetweenPartialHits(Verifier verifier) throws VerificationException {
+        verifier.setAutoclean(false);
+
+        for (String zone : Arrays.asList("partial1", "partial2")) {
+            verifier.getCliOptions().clear();
+            verifier.addCliOption("-D" + INPUT_ZONES + "=" + zone);
+            verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + zone);
+            verifier.setLogFileName("../log-" + zone + ".txt");
+            verifier.executeGoal("compile");
+            verifier.verifyErrorFreeLog();
+        }
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=partial2,partial1");
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=partial2");
+        verifier.setLogFileName("../log-partial.txt");
+        verifier.executeGoal("verify");
+        verifier.verifyErrorFreeLog();
+        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone partial2");
     }
 }

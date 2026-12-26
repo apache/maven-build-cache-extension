@@ -84,7 +84,7 @@ class IncrementalRestoreTest {
     public static final String JAR_DEFAULT_JAR_MBUILDCACHE_INCREMENTAL = "jar (default-jar) @ mbuildcache-incremental";
     public static final String
             FOUND_CACHED_BUILD_RESTORING_ORG_APACHE_MAVEN_CACHING_TEST_MBUILDCACHE_INCREMENTAL_FROM_CACHE_BY_CHECKSUM =
-                    "Found cached build, restoring org.apache.maven.caching.test:mbuildcache-incremental from cache";
+                    "Found cached build, restoring org.apache.maven.caching.test:mbuildcache-incremental from cache zone default-zone by checksum";
     public static final String MBUILDCACHE_INCREMENTAL_JAR = "mbuildcache-incremental.jar";
     public static final String MBUILDCACHE_INCREMENTAL_SOURCES_JAR = "mbuildcache-incremental-sources.jar";
     public static final String MBUILDCACHE_INCREMENTAL_JAVADOC_JAR = "mbuildcache-incremental-javadoc.jar";
