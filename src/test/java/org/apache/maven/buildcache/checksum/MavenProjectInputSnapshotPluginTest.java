@@ -104,15 +104,29 @@ class MavenProjectInputSnapshotPluginTest {
 
     @Test
     void pluginBuiltFromTheProjectIsLeftOut() throws Exception {
-        MavenProject pluginProject = reactorProject("example-maven-plugin");
+        MavenProject pluginProject = pluginProjectDependingOnApp("jar");
+
+        assertEquals(checksumWithPluginProject(pluginProject, "one"), checksumWithPluginProject(pluginProject, "two"));
+    }
+
+    @Test
+    void pluginWithAPomDependencyOnTheProjectIsKept() throws Exception {
+        MavenProject pluginProject = pluginProjectDependingOnApp("pom");
+        String before = checksumWithPluginProject(pluginProject, "one");
+
+        assertNotEquals(before, checksumWithPluginProject(pluginProject, "two"));
+    }
+
+    private MavenProject pluginProjectDependingOnApp(String type) {
         Dependency dependency = new Dependency();
         dependency.setGroupId("org.example");
         dependency.setArtifactId("app");
         dependency.setVersion("1.0-SNAPSHOT");
-        pluginProject.getDependencies().add(dependency);
+        dependency.setType(type);
         reactorProject("app");
-
-        assertEquals(checksumWithPluginProject(pluginProject, "one"), checksumWithPluginProject(pluginProject, "two"));
+        MavenProject pluginProject = reactorProject("example-maven-plugin");
+        pluginProject.getDependencies().add(dependency);
+        return pluginProject;
     }
 
     private MavenProject reactorProject(String artifactId) {

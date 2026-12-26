@@ -698,6 +698,7 @@ public class MavenProjectInput {
     /**
      * Maven accepts a module which uses a plugin built from that same module. Such a plugin can't be in the checksum of
      * the module, as each one would need the checksum of the other.
+     * What is never part of a checksum (pom dependencies, excluded plugins) does not count.
      */
     private boolean isBuiltFromThisProject(MavenProject candidate, Set<MavenProject> visited) {
         if (candidate.equals(project)) {
@@ -709,8 +710,10 @@ public class MavenProjectInput {
         return Stream.concat(
                         candidate.getDependencies().stream(),
                         candidate.getBuildPlugins().stream()
+                                .filter(it -> !config.isPluginDependenciesExcluded(it))
                                 .flatMap(it ->
                                         Stream.concat(it.getDependencies().stream(), Stream.of(toDependency(it)))))
+                .filter(it -> !CacheUtils.isPom(it))
                 .map(this::findReactorProject)
                 .anyMatch(it -> it.isPresent() && isBuiltFromThisProject(it.get(), visited));
     }
