@@ -23,6 +23,8 @@ import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
 import org.junit.jupiter.api.Test;
 
+import static org.apache.maven.buildcache.its.CacheITUtils.CACHE_SAVED;
+import static org.apache.maven.buildcache.its.CacheITUtils.assertNotInLog;
 import static org.apache.maven.buildcache.util.LogFileUtils.findLinesContainingTextsInLogs;
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.INPUT_ZONES;
 import static org.apache.maven.buildcache.xml.CacheConfigImpl.OUTPUT_ZONE;
@@ -76,5 +78,14 @@ class AsymetricZonesTest {
         verifier.executeGoal("verify");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_2);
+
+        verifier.getCliOptions().clear();
+        verifier.addCliOption("-D" + INPUT_ZONES + "=" + ZONE_1);
+        verifier.addCliOption("-D" + OUTPUT_ZONE + "=" + ZONE_2);
+        verifier.setLogFileName("../log-5.txt");
+        verifier.executeGoal("verify");
+        verifier.verifyErrorFreeLog();
+        verifier.verifyTextInLog("Found cached build, restoring " + PROJECT_NAME + " from cache zone " + ZONE_1);
+        assertNotInLog(verifier, CACHE_SAVED);
     }
 }

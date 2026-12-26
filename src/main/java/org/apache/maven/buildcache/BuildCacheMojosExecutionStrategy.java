@@ -249,26 +249,27 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
         if (forkedExecution && !forkedSaveEligible) {
             return;
         }
-        Zone outputZone = cacheConfig.getOutputZone();
-        if (restored && result.isSuccess() && result.getInputZone().equals(outputZone)) {
-            LOGGER.debug("Output zone {} already holds this build, nothing to save.", outputZone);
-            return;
-        }
         boolean skipSave = cacheConfig.isSkipSave() || MavenProjectInput.isSkipSave(project);
         if (skipSave) {
             LOGGER.debug("Cache saving is disabled.");
+        } else if (restored
+                && result.isSuccess()
+                && cacheController.findOutputZoneBuild(result, mojoExecutions).isSuccess()) {
+            LOGGER.debug("The output zone already holds this build, nothing to save.");
         } else if (cacheConfig.isMandatoryClean()
                 && lifecyclePhasesHelper
                         .getCleanSegment(project, mojoExecutions)
                         .isEmpty()) {
             LOGGER.debug("Cache storing is skipped since there was no \"clean\" phase.");
-        } else if (forkedExecution && !cacheController.canSaveForkedBuild(result, project, mojoExecutions)) {
+        } else if (forkedExecution
+                && !cacheController.canSaveForkedBuild(
+                        cacheController.findOutputZoneBuild(result, mojoExecutions), project, mojoExecutions)) {
             LOGGER.debug(
                     "Skipping fork save: a cache entry already covers a later phase for {}.",
                     getVersionlessProjectKey(project));
         } else {
             final Map<String, MojoExecutionEvent> executionEvents = mojoListener.getProjectExecutions(project);
-            cacheController.save(result, mojoExecutions, executionEvents, outputZone);
+            cacheController.save(result, mojoExecutions, executionEvents, cacheConfig.getOutputZone());
         }
     }
 

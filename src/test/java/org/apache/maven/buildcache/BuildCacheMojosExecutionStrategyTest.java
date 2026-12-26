@@ -262,6 +262,7 @@ class BuildCacheMojosExecutionStrategyTest {
             when(cacheConfig.initialize()).thenReturn(CacheState.INITIALIZED);
             when(lifecyclePhasesHelper.isLaterPhaseThanClean("compile")).thenReturn(true);
             when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(true));
+            when(cacheController.findOutputZoneBuild(any(), any())).thenAnswer(call -> call.getArgument(0));
         }
 
         @Test

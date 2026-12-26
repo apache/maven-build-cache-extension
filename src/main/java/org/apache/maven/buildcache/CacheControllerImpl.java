@@ -198,12 +198,33 @@ public class CacheControllerImpl implements CacheController {
             return empty();
         }
 
+        String projectName = getVersionlessProjectKey(project);
+        if (!skipCache) {
+            LOGGER.info("Attempting to restore project {} from build cache", projectName);
+        }
         CacheResult bestResult = cacheConfig.getInputZones().stream()
                 .map(inputZone -> findCachedBuild(session, project, mojoExecutions, inputZone, skipCache))
                 .max(Comparator.comparing(CacheResult::isRestorable))
                 .orElseGet(CacheResult::empty);
-        cacheResults.put(getVersionlessProjectKey(project), bestResult);
+        if (bestResult.getBuildInfo() != null) {
+            LOGGER.info(
+                    "Found cached build, restoring {} from cache zone {} by checksum {}",
+                    projectName,
+                    bestResult.getInputZone(),
+                    bestResult.getContext().getInputInfo().getChecksum());
+        }
+        cacheResults.put(projectName, bestResult);
         return bestResult;
+    }
+
+    @Override
+    public CacheResult findOutputZoneBuild(CacheResult cacheResult, List<MojoExecution> mojoExecutions) {
+        Zone outputZone = cacheConfig.getOutputZone();
+        CacheContext context = cacheResult.getContext();
+        if (context == null || outputZone.equals(cacheResult.getInputZone())) {
+            return cacheResult;
+        }
+        return findCachedBuild(context.getSession(), context.getProject(), mojoExecutions, outputZone, false);
     }
 
     private CacheResult findCachedBuild(
@@ -220,9 +241,6 @@ public class CacheControllerImpl implements CacheController {
 
         CacheResult result = empty(context, inputZone);
         if (!skipCache) {
-
-            LOGGER.info("Attempting to restore project {} from build cache zone {}", projectName, inputZone);
-
             // remote build first
             if (cacheConfig.isRemoteCacheEnabled()) {
                 result = findCachedBuild(mojoExecutions, context, inputZone);
@@ -280,14 +298,7 @@ public class CacheControllerImpl implements CacheController {
     private CacheResult analyzeResult(
             CacheContext context, List<MojoExecution> mojoExecutions, Zone inputZone, Build build) {
         try {
-            final ProjectsInputInfo inputInfo = context.getInputInfo();
             String projectName = getVersionlessProjectKey(context.getProject());
-
-            LOGGER.info(
-                    "Found cached build, restoring {} from cache zone {} by checksum {}",
-                    projectName,
-                    inputZone,
-                    inputInfo.getChecksum());
             LOGGER.debug("Cached build details: {}", build);
 
             final String cacheImplementationVersion = build.getCacheImplementationVersion();
