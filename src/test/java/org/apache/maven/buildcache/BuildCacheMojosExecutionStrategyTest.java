@@ -225,6 +225,8 @@ class BuildCacheMojosExecutionStrategyTest {
     @Nested
     class ProjectCacheStatusTest {
 
+        private final Zone zone = new Zone("zone");
+
         private CacheController cacheController;
         private CacheConfig cacheConfig;
         private LifecyclePhasesHelper lifecyclePhasesHelper;
@@ -258,13 +260,14 @@ class BuildCacheMojosExecutionStrategyTest {
             runner = mock(MojoExecutionRunner.class);
 
             when(cacheConfig.initialize()).thenReturn(CacheState.INITIALIZED);
+            when(cacheConfig.getInputZones()).thenReturn(Collections.singletonList(zone));
             when(lifecyclePhasesHelper.isLaterPhaseThanClean("compile")).thenReturn(true);
             when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(true));
         }
 
         @Test
         void fullRestoreIsHitWithSource() throws Exception {
-            lookupReturns(CacheResult.success(cachedBuild(CacheSource.REMOTE), context()));
+            lookupReturns(CacheResult.success(cachedBuild(CacheSource.REMOTE), context(), zone));
 
             strategy.execute(mojoExecutions, session, runner);
 
@@ -280,7 +283,7 @@ class BuildCacheMojosExecutionStrategyTest {
             when(lifecyclePhasesHelper.getCachedSegment(eq(project), eq(mojoExecutions), any()))
                     .thenReturn(mojoExecutions);
             when(cacheController.isForcedExecution(project, forced)).thenReturn(true);
-            lookupReturns(CacheResult.success(cachedBuild(CacheSource.LOCAL), context()));
+            lookupReturns(CacheResult.success(cachedBuild(CacheSource.LOCAL), context(), zone));
             List<Object> seenByForcedMojo = new ArrayList<>();
             doAnswer(invocation -> seenByForcedMojo.add(project.getContextValue(ProjectCacheStatus.STATUS_CONTEXT_KEY)))
                     .when(runner)
@@ -293,7 +296,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
         @Test
         void restoreToEarlierPhaseIsPartialHit() throws Exception {
-            lookupReturns(CacheResult.partialSuccess(cachedBuild(CacheSource.LOCAL), context()));
+            lookupReturns(CacheResult.partialSuccess(cachedBuild(CacheSource.LOCAL), context(), zone));
 
             strategy.execute(mojoExecutions, session, runner);
 
@@ -302,7 +305,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
         @Test
         void noEntryIsMiss() throws Exception {
-            lookupReturns(CacheResult.empty(context()));
+            lookupReturns(CacheResult.empty(context(), zone));
 
             strategy.execute(mojoExecutions, session, runner);
 
@@ -311,7 +314,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
         @Test
         void unusableEntryIsRestoreFailed() throws Exception {
-            lookupReturns(CacheResult.failure(cachedBuild(CacheSource.LOCAL), context()));
+            lookupReturns(CacheResult.failure(cachedBuild(CacheSource.LOCAL), context(), zone));
 
             strategy.execute(mojoExecutions, session, runner);
 
@@ -320,7 +323,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
         @Test
         void failedArtifactRestoreIsRestoreFailedAndBuilds() throws Exception {
-            lookupReturns(CacheResult.success(cachedBuild(CacheSource.LOCAL), context()));
+            lookupReturns(CacheResult.success(cachedBuild(CacheSource.LOCAL), context(), zone));
             when(cacheController.restoreProjectArtifacts(any())).thenReturn(restorationReport(false));
 
             strategy.execute(mojoExecutions, session, runner);
@@ -331,10 +334,10 @@ class BuildCacheMojosExecutionStrategyTest {
 
         @Test
         void laterExecutionReplacesStaleSource() throws Exception {
-            lookupReturns(CacheResult.success(cachedBuild(CacheSource.REMOTE), context()));
+            lookupReturns(CacheResult.success(cachedBuild(CacheSource.REMOTE), context(), zone));
             strategy.execute(mojoExecutions, session, runner);
 
-            lookupReturns(CacheResult.empty(context()));
+            lookupReturns(CacheResult.empty(context(), zone));
             strategy.execute(mojoExecutions, session, runner);
 
             assertPublished("MISS", null);
@@ -343,7 +346,7 @@ class BuildCacheMojosExecutionStrategyTest {
         @Test
         void skipCacheIsSkipped() throws Exception {
             project.getProperties().setProperty(CacheConfigImpl.CACHE_SKIP, "true");
-            lookupReturns(CacheResult.empty(context()));
+            lookupReturns(CacheResult.empty(context(), zone));
 
             strategy.execute(mojoExecutions, session, runner);
 
@@ -370,7 +373,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         private void lookupReturns(CacheResult result) {
-            when(cacheController.findCachedBuild(eq(session), eq(project), eq(mojoExecutions), anyBoolean()))
+            when(cacheController.findCachedBuild(eq(session), eq(project), eq(mojoExecutions), eq(zone), anyBoolean()))
                     .thenReturn(result);
         }
 
