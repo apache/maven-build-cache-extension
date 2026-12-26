@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.maven.buildcache.DefaultPluginScanConfig;
+import org.apache.maven.buildcache.Zone;
 import org.apache.maven.buildcache.hash.HashFactory;
 import org.apache.maven.buildcache.xml.config.Configuration;
 import org.apache.maven.buildcache.xml.config.Remote;
@@ -480,5 +481,21 @@ class CacheConfigImplTest {
         assertDefaults(
                 Pair.of("getUrl", () -> assertEquals("dummy.url.xyz", testObject.getUrl())),
                 Pair.of("isRemoteCacheEnabled", () -> assertTrue(testObject.isRemoteCacheEnabled())));
+    }
+
+    @Test
+    void testZoneNamesAreTrimmedAndEmptyOnesDropped() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn(" ci, , common,ci");
+        when(mockProperties.getProperty("maven.build.cache.outputZones")).thenReturn("ci ,");
+
+        assertEquals(Arrays.asList(new Zone("ci"), new Zone("common")), testObject.getInputZones());
+        assertEquals(Collections.singletonList(new Zone("ci")), testObject.getOutputZones());
+    }
+
+    @Test
+    void testZoneListWithoutAnyNameIsTheDefaultZone() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn(" , ");
+
+        assertEquals(Collections.singletonList(new Zone("default-zone")), testObject.getInputZones());
     }
 }

@@ -555,26 +555,25 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
 
     @Override
     public List<Zone> getInputZones() {
-        String rawCacheZones = getProperty(INPUT_ZONES, null);
-        if (StringUtils.isBlank(rawCacheZones)) {
-            return Collections.singletonList(new Zone(DEFAULT_CACHE_ZONE));
-        }
-        return Stream.of(StringUtils.split(rawCacheZones, ","))
-                .distinct()
-                .map(Zone::new)
-                .collect(Collectors.toList());
+        return parseZones(getProperty(INPUT_ZONES, ""));
     }
 
     @Override
     public List<Zone> getOutputZones() {
-        String rawCacheZones = getProperty(OUTPUT_ZONES, null);
-        if (StringUtils.isBlank(rawCacheZones)) {
-            return Collections.singletonList(new Zone(DEFAULT_CACHE_ZONE));
-        }
-        return Stream.of(StringUtils.split(rawCacheZones, ","))
+        return parseZones(getProperty(OUTPUT_ZONES, ""));
+    }
+
+    private List<Zone> parseZones(String commaSeparatedNames) {
+        List<Zone> zones = Stream.of(StringUtils.split(commaSeparatedNames, ","))
+                .map(String::trim)
+                .filter(StringUtils::isNotEmpty)
                 .distinct()
                 .map(Zone::new)
                 .collect(Collectors.toList());
+        if (zones.isEmpty()) {
+            return Collections.singletonList(new Zone(DEFAULT_CACHE_ZONE));
+        }
+        return zones;
     }
 
     @Override
