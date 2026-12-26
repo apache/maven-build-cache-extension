@@ -207,6 +207,9 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
                             }
 
                             excludePatterns = compileExcludePatterns();
+                            // Fail on an invalid zone name before building anything
+                            getInputZones();
+                            getOutputZone();
                             state = CacheState.INITIALIZED;
                         }
                     }

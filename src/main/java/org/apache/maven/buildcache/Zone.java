@@ -18,9 +18,7 @@
  */
 package org.apache.maven.buildcache;
 
-import org.apache.commons.lang3.StringUtils;
-
-import static java.util.Objects.requireNonNull;
+import java.util.regex.Pattern;
 
 /**
  * A named partition of the cache for one project checksum. A build reads its input zones in order and
@@ -31,13 +29,16 @@ import static java.util.Objects.requireNonNull;
  */
 public class Zone {
 
+    private static final Pattern VALID_NAME = Pattern.compile("[\\w-][\\w.-]*");
+
     private final String name;
 
     public Zone(String name) {
-        if (StringUtils.isBlank(name)) {
-            throw new IllegalArgumentException("Zone name cannot be blank");
+        if (!VALID_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("Invalid cache zone name '" + name
+                    + "': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'");
         }
-        this.name = requireNonNull(name);
+        this.name = name;
     }
 
     public String value() {

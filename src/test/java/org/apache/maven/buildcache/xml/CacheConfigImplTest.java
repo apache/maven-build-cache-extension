@@ -62,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -502,6 +503,20 @@ class CacheConfigImplTest {
         when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn(" ");
 
         assertEquals(new Zone("default-zone"), testObject.getOutputZone());
+    }
+
+    @Test
+    void testInvalidOutputZoneFailsInitialization() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn("ci,common");
+
+        assertThrows(IllegalArgumentException.class, testObject::initialize);
+    }
+
+    @Test
+    void testInvalidInputZoneFailsInitialization() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn("ci,../common");
+
+        assertThrows(IllegalArgumentException.class, testObject::initialize);
     }
 
     @Test
