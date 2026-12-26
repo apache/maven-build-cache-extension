@@ -582,9 +582,9 @@ public class CacheControllerImpl implements CacheController {
     }
 
     /**
-     * Whether any of the given source roots holds at least one file, i.e. compiling them would produce output.
+     * Whether the source roots hold at least one file, or could not be fully read.
      */
-    private static boolean hasSourceFiles(List<String> sourceRoots) {
+    static boolean hasSourceFiles(List<String> sourceRoots) {
         if (sourceRoots == null) {
             return false;
         }
@@ -598,7 +598,9 @@ public class CacheControllerImpl implements CacheController {
                     return true;
                 }
             } catch (IOException | UncheckedIOException e) {
+                // For example a link loop, which hides the files after it: better compile than miss some sources
                 LOGGER.debug("Failed to scan source root {}: {}", root, e.getMessage());
+                return true;
             }
         }
         return false;
