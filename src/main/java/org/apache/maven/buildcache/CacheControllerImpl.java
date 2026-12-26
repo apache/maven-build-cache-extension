@@ -146,6 +146,11 @@ public class CacheControllerImpl implements CacheController {
         final Set<String> restoredOutputClassifiers = new HashSet<>();
 
         /**
+         * True if the cache entry has generated sources or extra outputs that were left out of the restore.
+         */
+        boolean outputsNotRestored;
+
+        /**
          * Tracks the staging directory path where pre-existing artifacts are moved.
          * Artifacts are moved here before mojos run and restored after save() completes.
          */
@@ -460,6 +465,8 @@ public class CacheControllerImpl implements CacheController {
                             restoreGeneratedSources(attachedArtifactInfo, attachedArtifactFile, project);
                             // Track this classifier as restored so save() includes it even with old timestamp
                             state.restoredOutputClassifiers.add(attachedArtifactInfo.getClassifier());
+                        } else {
+                            state.outputsNotRestored = true;
                         }
                     } else {
                         Future<File> downloadTask = createDownloadTask(
@@ -514,6 +521,8 @@ public class CacheControllerImpl implements CacheController {
             restorationReport.setSuccess(true);
         } catch (Exception e) {
             LOGGER.debug("Cannot restore cache, continuing with normal build.", e);
+            // The normal build creates all the outputs again
+            state.outputsNotRestored = false;
         }
         return restorationReport;
     }
@@ -730,6 +739,14 @@ public class CacheControllerImpl implements CacheController {
             final HashAlgorithm algorithm = hashFactory.createAlgorithm();
             final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
 
+            // A packaged build is still saved: having its jar in the cache matters more than the missing outputs
+            if (state.outputsNotRestored
+                    && projectArtifact.getFile() != null
+                    && projectArtifact.getFile().isDirectory()) {
+                LOGGER.info("Skipping cache save: the new entry would lose the outputs that were not restored");
+                return;
+            }
+
             // Cache compile outputs (classes, test-classes, generated sources) if enabled
             // This allows compile-only builds to create restorable cache entries
             // Can be disabled with -Dmaven.build.cache.cacheCompile=false to reduce IO overhead
@@ -842,6 +859,7 @@ public class CacheControllerImpl implements CacheController {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
             state.restoredOutputClassifiers.clear();
+            state.outputsNotRestored = false;
             // stagingDirectory is NOT cleared here - it's cleared in restoreStagedArtifacts()
         }
     }
