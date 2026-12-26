@@ -45,6 +45,8 @@ This document contains various configuration parameters supported by the cache e
 | `-Dmaven.build.cache.restoreForkedExecutions=(true/false)` | Restore cached results during a forked lifecycle triggered by a directly invoked goal via `@Execute(phase=...)` (e.g. the `test-compile` fork of `jetty:run`). Only effective with the singlethreaded/multithreaded builders. (default is true) | Avoid recompiling before running `jetty:run`, `spring-boot:run`, etc.                           |
 | `-Dmaven.build.cache.saveForkedExecutions=(true/false)`    | Save what such a forked lifecycle built, so a later run can restore it. A fork never overwrites a cache entry that already reached a later phase. Only effective with the singlethreaded/multithreaded builders. (default is true) | Cache `jetty:run` / `spring-boot:run` across runs, not just the first build that populated the cache |
 | `-Dmaven.build.cache.maxLocalBuildsCached=<n>`             | Maximum number of cached build records retained per project in the local cache. Overrides `maxBuildsCached` from the XML config. (default: `3`)                                                                                            | Limit local cache disk usage or retain more builds for bisecting failures                       |
+| `-Dmaven.build.cache.inputZones=<list of zones>`           | Comma separated list of the [cache zones](zones.html) to restore from, in order. (default: `default-zone`) | Splitting tests between parallel CI jobs |
+| `-Dmaven.build.cache.outputZone=<zone>`                    | The [cache zone](zones.html) to save to. (default: `default-zone`) | Splitting tests between parallel CI jobs |
 
 ### Project-level properties
 

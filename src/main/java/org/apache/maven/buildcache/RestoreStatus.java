@@ -19,7 +19,7 @@
 package org.apache.maven.buildcache;
 
 /**
- * RestoreStatus
+ * RestoreStatus, declared from the worst to the best
  */
 public enum RestoreStatus {
     EMPTY,

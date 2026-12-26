@@ -158,7 +158,7 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
                 LOGGER.info("Cache is disabled on project level for {}", projectName);
             }
 
-            boolean restorable = result.isSuccess() || result.isPartialSuccess();
+            boolean restorable = result.isRestorable();
             // A forked lifecycle skips compilation on a cache hit, so the entry must be able to put back the
             // compiled output (target/classes, target/test-classes). If it only holds the final JAR, restoring
             // would leave the fork with no classes, so we skip the restore and let it recompile instead.
@@ -209,14 +209,7 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
                 }
 
                 if (cacheState == INITIALIZED) {
-                    saveToCache(
-                            result,
-                            project,
-                            mojoExecutions,
-                            projectName,
-                            forkedExecution,
-                            forkedSaveEligible,
-                            restored);
+                    saveToCache(result, project, mojoExecutions, forkedExecution, forkedSaveEligible, restored);
                 }
             } finally {
                 // Always restore staged files after build completes (whether save ran or not).
@@ -250,7 +243,6 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
             CacheResult result,
             MavenProject project,
             List<MojoExecution> mojoExecutions,
-            String projectName,
             boolean forkedExecution,
             boolean forkedSaveEligible,
             boolean restored) {
@@ -265,8 +257,12 @@ public class BuildCacheMojosExecutionStrategy implements MojosExecutionStrategy 
                         .getCleanSegment(project, mojoExecutions)
                         .isEmpty()) {
             LOGGER.debug("Cache storing is skipped since there was no \"clean\" phase.");
-        } else if (forkedExecution && !cacheController.canSaveForkedBuild(result, project, mojoExecutions)) {
-            LOGGER.debug("Skipping fork save: a cache entry already covers a later phase for {}.", projectName);
+        } else if (forkedExecution
+                && !cacheController.canSaveForkedBuild(
+                        cacheController.findOutputZoneBuild(result, mojoExecutions), project, mojoExecutions)) {
+            LOGGER.debug(
+                    "Skipping fork save: a cache entry already covers a later phase for {}.",
+                    getVersionlessProjectKey(project));
         } else {
             final Map<String, MojoExecutionEvent> executionEvents = mojoListener.getProjectExecutions(project);
             cacheController.save(result, mojoExecutions, executionEvents);

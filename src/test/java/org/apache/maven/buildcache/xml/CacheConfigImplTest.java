@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.maven.buildcache.DefaultPluginScanConfig;
+import org.apache.maven.buildcache.Zone;
 import org.apache.maven.buildcache.hash.HashFactory;
 import org.apache.maven.buildcache.xml.config.Configuration;
 import org.apache.maven.buildcache.xml.config.Remote;
@@ -61,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -480,5 +482,55 @@ class CacheConfigImplTest {
         assertDefaults(
                 Pair.of("getUrl", () -> assertEquals("dummy.url.xyz", testObject.getUrl())),
                 Pair.of("isRemoteCacheEnabled", () -> assertTrue(testObject.isRemoteCacheEnabled())));
+    }
+
+    @Test
+    void testZoneNamesAreTrimmedAndEmptyOnesDropped() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn(" ci, , common,ci");
+
+        assertEquals(Arrays.asList(new Zone("ci"), new Zone("common")), testObject.getInputZones());
+    }
+
+    @Test
+    void testOutputZoneNameIsTrimmed() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn(" ci ");
+
+        assertEquals(new Zone("ci"), testObject.getOutputZone());
+    }
+
+    @Test
+    void testBlankOutputZoneIsTheDefaultZone() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn(" ");
+
+        assertEquals(new Zone("default-zone"), testObject.getOutputZone());
+    }
+
+    @Test
+    void testInvalidOutputZoneFailsInitialization() {
+        when(mockProperties.getProperty("maven.build.cache.outputZone")).thenReturn("ci,common");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, testObject::initialize);
+
+        assertEquals(
+                "Invalid cache zone name 'ci,common': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'",
+                exception.getMessage());
+    }
+
+    @Test
+    void testInvalidInputZoneFailsInitialization() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn("ci,../common");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, testObject::initialize);
+
+        assertEquals(
+                "Invalid cache zone name '../common': only letters, digits, '_', '-' and '.' are allowed, and it cannot start with '.'",
+                exception.getMessage());
+    }
+
+    @Test
+    void testZoneListWithoutAnyNameIsTheDefaultZone() {
+        when(mockProperties.getProperty("maven.build.cache.inputZones")).thenReturn(" , ");
+
+        assertEquals(Collections.singletonList(new Zone("default-zone")), testObject.getInputZones());
     }
 }

@@ -37,6 +37,7 @@ under the License.
     <menu name="Documentation">
       <item name="Usage" href="usage.html"/>
       <item name="Remote Cache Setup" href="remote-cache.html"/>
+      <item name="Cache Zones" href="zones.html"/>
       <item name="Howto" href="how-to.html"/>
       <item name="Performance" href="performance.html"/>
       <item name="Cache Parameters" href="parameters.html"/>

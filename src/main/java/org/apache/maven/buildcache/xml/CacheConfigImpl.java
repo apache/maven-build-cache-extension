@@ -32,6 +32,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -39,6 +41,7 @@ import org.apache.maven.SessionScoped;
 import org.apache.maven.buildcache.DefaultPluginScanConfig;
 import org.apache.maven.buildcache.PluginScanConfig;
 import org.apache.maven.buildcache.PluginScanConfigImpl;
+import org.apache.maven.buildcache.Zone;
 import org.apache.maven.buildcache.hash.HashFactory;
 import org.apache.maven.buildcache.xml.config.AttachedOutputs;
 import org.apache.maven.buildcache.xml.config.CacheConfig;
@@ -98,6 +101,8 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
     public static final String RESTORE_GENERATED_SOURCES_PROPERTY_NAME = "maven.build.cache.restoreGeneratedSources";
     public static final String ALWAYS_RUN_PLUGINS = "maven.build.cache.alwaysRunPlugins";
     public static final String MANDATORY_CLEAN = "maven.build.cache.mandatoryClean";
+    public static final String INPUT_ZONES = "maven.build.cache.inputZones";
+    public static final String OUTPUT_ZONE = "maven.build.cache.outputZone";
     public static final String CACHE_COMPILE = "maven.build.cache.cacheCompile";
     public static final String CACHE_SINGLE_GOAL = "maven.build.cache.cacheSingleGoal";
     public static final String RESTORE_FORKED_EXECUTIONS = "maven.build.cache.restoreForkedExecutions";
@@ -200,6 +205,9 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
                             }
 
                             excludePatterns = compileExcludePatterns();
+                            // Fail on an invalid zone name before building anything
+                            getInputZones();
+                            getOutputZone();
                             state = CacheState.INITIALIZED;
                         }
                     }
@@ -544,6 +552,33 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
     @Override
     public boolean isMandatoryClean() {
         return getProperty(MANDATORY_CLEAN, getConfiguration().isMandatoryClean());
+    }
+
+    @Override
+    public List<Zone> getInputZones() {
+        return parseZones(getProperty(INPUT_ZONES, ""));
+    }
+
+    @Override
+    public Zone getOutputZone() {
+        String name = getProperty(OUTPUT_ZONE, null);
+        if (StringUtils.isBlank(name)) {
+            return Zone.DEFAULT;
+        }
+        return new Zone(name.trim());
+    }
+
+    private List<Zone> parseZones(String commaSeparatedNames) {
+        List<Zone> zones = Stream.of(StringUtils.split(commaSeparatedNames, ","))
+                .map(String::trim)
+                .filter(StringUtils::isNotEmpty)
+                .distinct()
+                .map(Zone::new)
+                .collect(Collectors.toList());
+        if (zones.isEmpty()) {
+            return Collections.singletonList(Zone.DEFAULT);
+        }
+        return zones;
     }
 
     @Override

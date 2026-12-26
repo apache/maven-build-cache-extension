@@ -36,6 +36,15 @@ public interface CacheController {
     CacheResult findCachedBuild(
             MavenSession session, MavenProject project, List<MojoExecution> mojoExecutions, boolean skipCache);
 
+    /**
+     * Looks up what the output zone already holds for the build described by the given result.
+     *
+     * @param cacheResult    the result of {@link #findCachedBuild}
+     * @param mojoExecutions the mojos scheduled for the build
+     * @return the given result if it comes from the output zone, the lookup of the output zone otherwise
+     */
+    CacheResult findOutputZoneBuild(CacheResult cacheResult, List<MojoExecution> mojoExecutions);
+
     ArtifactRestorationReport restoreProjectArtifacts(CacheResult cacheResult);
 
     /**
@@ -52,12 +61,12 @@ public interface CacheController {
     boolean canRestoreForkedOutputs(CacheResult cacheResult, MavenProject project, List<MojoExecution> mojoExecutions);
 
     /**
-     * Tells whether a forked lifecycle may save its build. Entries are keyed by checksum alone, so a fork that
+     * Tells whether a forked lifecycle may save its build. A zone holds one entry per checksum, so a fork that
      * stopped early (e.g. {@code jetty:run} at {@code test-compile}) must not overwrite a fuller entry (e.g.
      * from {@code mvn install}). True only when nothing is cached yet, or the fork got further than the existing
      * entry.
      *
-     * @param cacheResult    the current lookup (its build info is the existing entry, if any)
+     * @param cacheResult    the lookup of the output zone (its build info is the existing entry, if any)
      * @param project        the (forked) project being built
      * @param mojoExecutions the mojos scheduled for the forked lifecycle
      * @return true if saving would not degrade an existing entry

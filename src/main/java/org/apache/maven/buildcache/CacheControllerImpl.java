@@ -40,6 +40,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -198,75 +199,106 @@ public class CacheControllerImpl implements CacheController {
         }
 
         String projectName = getVersionlessProjectKey(project);
+        if (!skipCache) {
+            LOGGER.info("Attempting to restore project {} from build cache", projectName);
+        }
+        CacheResult bestResult = cacheConfig.getInputZones().stream()
+                .map(inputZone -> findCachedBuild(session, project, mojoExecutions, inputZone, skipCache))
+                .max(Comparator.comparing(CacheResult::getStatus))
+                .orElseGet(CacheResult::empty);
+        if (bestResult.getBuildInfo() != null) {
+            LOGGER.info(
+                    "Found cached build, restoring {} from cache zone {} by checksum {}",
+                    projectName,
+                    bestResult.getZone(),
+                    bestResult.getContext().getInputInfo().getChecksum());
+        }
+        cacheResults.put(projectName, bestResult);
+        return bestResult;
+    }
+
+    @Override
+    public CacheResult findOutputZoneBuild(CacheResult cacheResult, List<MojoExecution> mojoExecutions) {
+        Zone outputZone = cacheConfig.getOutputZone();
+        CacheContext context = cacheResult.getContext();
+        if (context == null || outputZone.equals(cacheResult.getZone())) {
+            return cacheResult;
+        }
+        return findCachedBuild(context.getSession(), context.getProject(), mojoExecutions, outputZone, false);
+    }
+
+    private CacheResult findCachedBuild(
+            MavenSession session,
+            MavenProject project,
+            List<MojoExecution> mojoExecutions,
+            Zone zone,
+            boolean skipCache) {
+        String projectName = getVersionlessProjectKey(project);
 
         ProjectsInputInfo inputInfo = projectInputCalculator.calculateInput(project);
 
         final CacheContext context = new CacheContext(project, inputInfo, session);
 
-        CacheResult result = empty(context);
+        CacheResult result = empty(context, zone);
         if (!skipCache) {
-
-            LOGGER.info("Attempting to restore project {} from build cache", projectName);
-
             // remote build first
             if (cacheConfig.isRemoteCacheEnabled()) {
-                result = findCachedBuild(mojoExecutions, context);
+                result = findCachedBuild(mojoExecutions, context, zone);
                 if (!result.isSuccess() && result.getContext() != null) {
                     LOGGER.info("Remote cache is incomplete or missing, trying local build for {}", projectName);
                 }
             }
 
             if (!result.isSuccess() && result.getContext() != null) {
-                CacheResult localBuild = findLocalBuild(mojoExecutions, context);
+                CacheResult localBuild = findLocalBuild(mojoExecutions, context, zone);
                 if (localBuild.isSuccess() || (localBuild.isPartialSuccess() && !result.isPartialSuccess())) {
                     result = localBuild;
                 } else {
                     LOGGER.info(
-                            "Local build was not found by checksum {} for {}", inputInfo.getChecksum(), projectName);
+                            "Local build was not found by checksum {} for {} and zone {}",
+                            inputInfo.getChecksum(),
+                            projectName,
+                            zone);
                 }
             }
         } else {
             LOGGER.info(
                     "Project {} is marked as requiring force rebuild, will skip lookup in build cache", projectName);
         }
-        cacheResults.put(getVersionlessProjectKey(project), result);
 
         return result;
     }
 
-    private CacheResult findCachedBuild(List<MojoExecution> mojoExecutions, CacheContext context) {
+    private CacheResult findCachedBuild(List<MojoExecution> mojoExecutions, CacheContext context, Zone zone) {
         Optional<Build> cachedBuild = Optional.empty();
         try {
-            cachedBuild = localCache.findBuild(context);
+            cachedBuild = localCache.findBuild(context, zone);
             if (cachedBuild.isPresent()) {
-                return analyzeResult(context, mojoExecutions, cachedBuild.get());
+                return analyzeResult(context, mojoExecutions, zone, cachedBuild.get());
             }
         } catch (Exception e) {
             LOGGER.error("Cannot read cached remote build", e);
         }
-        return cachedBuild.map(build -> failure(build, context)).orElseGet(() -> empty(context));
+        return cachedBuild.map(build -> failure(build, context, zone)).orElseGet(() -> empty(context, zone));
     }
 
-    private CacheResult findLocalBuild(List<MojoExecution> mojoExecutions, CacheContext context) {
+    private CacheResult findLocalBuild(List<MojoExecution> mojoExecutions, CacheContext context, Zone zone) {
         Optional<Build> localBuild = Optional.empty();
         try {
-            localBuild = localCache.findLocalBuild(context);
+            localBuild = localCache.findLocalBuild(context, zone);
             if (localBuild.isPresent()) {
-                return analyzeResult(context, mojoExecutions, localBuild.get());
+                return analyzeResult(context, mojoExecutions, zone, localBuild.get());
             }
         } catch (Exception e) {
             LOGGER.error("Cannot read local build", e);
         }
-        return localBuild.map(build -> failure(build, context)).orElseGet(() -> empty(context));
+        return localBuild.map(build -> failure(build, context, zone)).orElseGet(() -> empty(context, zone));
     }
 
-    private CacheResult analyzeResult(CacheContext context, List<MojoExecution> mojoExecutions, Build build) {
+    private CacheResult analyzeResult(
+            CacheContext context, List<MojoExecution> mojoExecutions, Zone zone, Build build) {
         try {
-            final ProjectsInputInfo inputInfo = context.getInputInfo();
             String projectName = getVersionlessProjectKey(context.getProject());
-
-            LOGGER.info(
-                    "Found cached build, restoring {} from cache by checksum {}", projectName, inputInfo.getChecksum());
             LOGGER.debug("Cached build details: {}", build);
 
             final String cacheImplementationVersion = build.getCacheImplementationVersion();
@@ -287,12 +319,12 @@ public class CacheControllerImpl implements CacheController {
                         "Cached build doesn't contains all requested plugin executions "
                                 + "(missing: {}), cannot restore",
                         missingMojos);
-                return failure(build, context);
+                return failure(build, context, zone);
             }
 
             if (!isCachedSegmentPropertiesPresent(context.getProject(), build, cachedSegment)) {
                 LOGGER.info("Cached build violates cache rules, cannot restore");
-                return failure(build, context);
+                return failure(build, context, zone);
             }
 
             final String highestRequestPhase =
@@ -305,15 +337,15 @@ public class CacheControllerImpl implements CacheController {
                         projectName,
                         build.getHighestCompletedGoal(),
                         highestRequestPhase);
-                return partialSuccess(build, context);
+                return partialSuccess(build, context, zone);
             }
 
-            return success(build, context);
+            return success(build, context, zone);
 
         } catch (Exception e) {
             LOGGER.error("Failed to restore project", e);
-            localCache.clearCache(context);
-            return failure(build, context);
+            localCache.clearCache(context, zone);
+            return failure(build, context, zone);
         }
     }
 
@@ -452,8 +484,8 @@ public class CacheControllerImpl implements CacheController {
                             // Set this value before trying the restoration, to keep a trace of the attempt if it fails
                             restorationReport.setRestoredFilesInProjectDirectory(true);
                             // generated sources artifact
-                            final Path attachedArtifactFile =
-                                    localCache.getArtifactFile(context, cacheResult.getSource(), attachedArtifactInfo);
+                            final Path attachedArtifactFile = localCache.getArtifactFile(
+                                    context, cacheResult.getSource(), cacheResult.getZone(), attachedArtifactInfo);
                             restoreGeneratedSources(attachedArtifactInfo, attachedArtifactFile, project);
                             // Track this classifier as restored so save() includes it even with old timestamp
                             state.restoredOutputClassifiers.add(attachedArtifactInfo.getClassifier());
@@ -540,7 +572,7 @@ public class CacheControllerImpl implements CacheController {
     @Override
     public boolean canSaveForkedBuild(
             CacheResult cacheResult, MavenProject project, List<MojoExecution> mojoExecutions) {
-        // Never overwrite an entry that already reached a later phase (entries are keyed by checksum alone):
+        // Never overwrite an entry that already reached a later phase (a zone holds one entry per checksum):
         // save only when nothing is cached yet, or the fork got further than what's there.
         final Build existing = cacheResult.getBuildInfo();
         if (existing == null) {
@@ -663,7 +695,8 @@ public class CacheControllerImpl implements CacheController {
             String originalVersion) {
         final FutureTask<File> downloadTask = new FutureTask<>(() -> {
             LOGGER.debug("Downloading artifact {}", artifact.getArtifactId());
-            final Path artifactFile = localCache.getArtifactFile(context, cacheResult.getSource(), artifact);
+            final Path artifactFile =
+                    localCache.getArtifactFile(context, cacheResult.getSource(), cacheResult.getZone(), artifact);
 
             if (!Files.exists(artifactFile)) {
                 throw new FileNotFoundException("Missing file for cached build, cannot restore. File: " + artifactFile);
@@ -694,6 +727,8 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final Zone outputZone = cacheConfig.getOutputZone();
+        final CacheResult outputZoneResult = findOutputZoneBuild(cacheResult, mojoExecutions);
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -777,18 +812,18 @@ public class CacheControllerImpl implements CacheController {
             build.getDto().set_final(cacheConfig.isSaveToRemoteFinal());
             cacheResults.put(getVersionlessProjectKey(project), CacheResult.rebuilt(cacheResult, build));
 
-            localCache.beforeSave(context);
+            localCache.beforeSave(context, outputZone);
 
             // Save project artifact file if it exists (created by package or compile phase)
             if (projectArtifact.getFile() != null) {
-                saveProjectArtifact(cacheResult, projectArtifact, project);
+                saveProjectArtifact(outputZoneResult, outputZone, projectArtifact, project);
             }
             for (org.apache.maven.artifact.Artifact attachedArtifact : attachedArtifacts) {
                 if (attachedArtifact.getFile() != null) {
                     boolean storeArtifact =
                             isOutputArtifact(attachedArtifact.getFile().getName());
                     if (storeArtifact) {
-                        localCache.saveArtifactFile(cacheResult, attachedArtifact);
+                        localCache.saveArtifactFile(outputZoneResult, outputZone, attachedArtifact);
                     } else {
                         LOGGER.debug(
                                 "Skipping attached project artifact '{}' = "
@@ -798,7 +833,7 @@ public class CacheControllerImpl implements CacheController {
                 }
             }
 
-            localCache.saveBuildInfo(cacheResult, build);
+            localCache.saveBuildInfo(outputZoneResult, outputZone, build);
 
             if (cacheConfig.isBaselineDiffEnabled()) {
                 produceDiffReport(cacheResult, build);
@@ -807,7 +842,7 @@ public class CacheControllerImpl implements CacheController {
         } catch (Exception e) {
             LOGGER.error("Failed to save project, cleaning cache. Project: {}", project, e);
             try {
-                localCache.clearCache(context);
+                localCache.clearCache(context, outputZone);
             } catch (Exception ex) {
                 LOGGER.error("Failed to clean cache due to unexpected error:", ex);
             }
@@ -827,15 +862,18 @@ public class CacheControllerImpl implements CacheController {
      * since Files.copy() cannot handle directories.
      */
     private void saveProjectArtifact(
-            CacheResult cacheResult, org.apache.maven.artifact.Artifact projectArtifact, MavenProject project)
+            CacheResult cacheResult,
+            Zone outputZone,
+            org.apache.maven.artifact.Artifact projectArtifact,
+            MavenProject project)
             throws IOException {
         File originalFile = projectArtifact.getFile();
         try {
             if (originalFile.isDirectory()) {
-                saveDirectoryArtifact(cacheResult, projectArtifact, project, originalFile);
+                saveDirectoryArtifact(cacheResult, outputZone, projectArtifact, project, originalFile);
             } else {
                 // Regular file (JAR/WAR) - save directly
-                localCache.saveArtifactFile(cacheResult, projectArtifact);
+                localCache.saveArtifactFile(cacheResult, outputZone, projectArtifact);
             }
         } finally {
             // Restore original file reference in case it was temporarily changed
@@ -848,6 +886,7 @@ public class CacheControllerImpl implements CacheController {
      */
     private void saveDirectoryArtifact(
             CacheResult cacheResult,
+            Zone outputZone,
             org.apache.maven.artifact.Artifact projectArtifact,
             MavenProject project,
             File originalFile)
@@ -862,7 +901,7 @@ public class CacheControllerImpl implements CacheController {
         if (hasFiles) {
             // Temporarily replace artifact file with zip for saving
             projectArtifact.setFile(tempZip.toFile());
-            localCache.saveArtifactFile(cacheResult, projectArtifact);
+            localCache.saveArtifactFile(cacheResult, outputZone, projectArtifact);
             LOGGER.debug("Saved directory artifact as zip: {} -> {}", originalFile, tempZip);
             // Clean up temp file after it's been saved to cache
             Files.deleteIfExists(tempZip);
@@ -1174,10 +1213,11 @@ public class CacheControllerImpl implements CacheController {
                 projectReport.setLifecycleMatched(checksumMatched && result.isSuccess());
                 projectReport.setSource(String.valueOf(result.getSource()));
                 if (result.getSource() == CacheSource.REMOTE) {
-                    projectReport.setUrl(remoteCache.getResourceUrl(context, BUILDINFO_XML));
+                    projectReport.setUrl(remoteCache.getResourceUrl(context, result.getZone(), BUILDINFO_XML));
                 } else if (result.getSource() == CacheSource.BUILD && cacheConfig.isSaveToRemote()) {
                     projectReport.setSharedToRemote(true);
-                    projectReport.setUrl(remoteCache.getResourceUrl(context, BUILDINFO_XML));
+                    projectReport.setUrl(
+                            remoteCache.getResourceUrl(context, cacheConfig.getOutputZone(), BUILDINFO_XML));
                 }
                 cacheReport.addProject(projectReport);
             }
