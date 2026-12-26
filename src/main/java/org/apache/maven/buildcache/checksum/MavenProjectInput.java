@@ -88,6 +88,7 @@ import org.apache.maven.model.PluginExecution;
 import org.apache.maven.model.Resource;
 import org.apache.maven.model.io.xpp3.MavenXpp3Writer;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.introspection.ReflectionValueExtractor;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.DefaultArtifactType;
 import org.eclipse.aether.resolution.ArtifactRequest;
@@ -448,25 +449,32 @@ public class MavenProjectInput {
     }
 
     /**
-     * Finds the properties used in filtered resources. Their values are copied into the build output.
+     * Finds the properties and {@code project.*} values used in filtered resources and filter files. Their values are
+     * copied into the build output.
      */
     private SortedMap<String, String> getFilteredProperties(SortedSet<Path> inputFiles) throws IOException {
-        final List<Path> filteredDirs = Stream.concat(
+        final List<Path> filteredPaths = Stream.concat(
                         project.getBuild().getResources().stream(), project.getBuild().getTestResources().stream())
                 .filter(Resource::isFiltering)
                 .map(resource -> convertToAbsolutePath(Paths.get(resource.getDirectory())))
                 .collect(Collectors.toList());
         final SortedMap<String, String> result = new TreeMap<>();
-        if (filteredDirs.isEmpty()) {
+        if (filteredPaths.isEmpty()) {
             return result;
         }
+        final String rootDir = CacheUtils.getMultimoduleRoot(session).toString();
+        final Set<String> names = new HashSet<>();
         // the last one wins, as when Maven filters
         final Properties properties = new Properties();
         properties.putAll(project.getProperties());
         properties.putAll(session.getSystemProperties());
         properties.putAll(session.getUserProperties());
+        // a filter file can use other properties in its values
+        for (String filter : project.getBuild().getFilters()) {
+            filteredPaths.add(convertToAbsolutePath(Paths.get(filter)));
+        }
         for (Path file : inputFiles) {
-            if (filteredDirs.stream().noneMatch(file::startsWith)) {
+            if (filteredPaths.stream().noneMatch(file::startsWith)) {
                 continue;
             }
             // this charset can read any file, even a binary one
@@ -474,13 +482,38 @@ public class MavenProjectInput {
                     PLACEHOLDER.matcher(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
             while (matcher.find()) {
                 final String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-                final String value = properties.getProperty(name);
+                if (!names.add(name)) {
+                    continue;
+                }
+                final String value = properties.getProperty(name, getProjectValue(name));
                 if (value != null) {
-                    result.put(name, value);
+                    // the location of the project must not change the checksum
+                    result.put(name, Strings.CS.remove(Strings.CS.remove(value, baseDirPath.toString()), rootDir));
                 }
             }
         }
         return result;
+    }
+
+    /**
+     * Gives the value of a {@code project.*} expression. The project version is removed, as it must not change the
+     * checksum.
+     *
+     * @return null if this is not such an expression, or not a simple value
+     */
+    private String getProjectValue(String expression) {
+        if (!Strings.CS.startsWithAny(expression, "project.", "pom.")) {
+            return null;
+        }
+        try {
+            final Object value = ReflectionValueExtractor.evaluate(expression, project);
+            return value instanceof String || value instanceof File
+                    ? Strings.CS.remove(value.toString(), project.getVersion())
+                    : null;
+        } catch (Exception e) {
+            LOGGER.debug("Cannot evaluate {}", expression, e);
+            return null;
+        }
     }
 
     private Path convertToAbsolutePath(Path path) {

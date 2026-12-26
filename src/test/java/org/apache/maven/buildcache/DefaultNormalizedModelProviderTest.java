@@ -20,6 +20,7 @@ package org.apache.maven.buildcache;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.function.Consumer;
 
 import org.apache.maven.buildcache.xml.CacheConfig;
@@ -65,6 +66,15 @@ class DefaultNormalizedModelProviderTest {
         assertEquals("META-INF", normalized.getTargetPath());
         assertTrue(normalized.isFiltering());
         assertEquals("../shared/resources", normalized.getDirectory());
+    }
+
+    @Test
+    void filterFilesKeepTheirOrder() {
+        Build build = normalize(it -> {
+            it.addFilter(BASEDIR.resolve("second.properties").toString());
+            it.addFilter("first.properties");
+        });
+        assertEquals(Arrays.asList("second.properties", "first.properties"), build.getFilters());
     }
 
     private static Build normalize(Consumer<Build> customizer) {

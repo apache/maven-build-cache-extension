@@ -100,6 +100,10 @@ public class DefaultNormalizedModelProvider implements NormalizedModelProvider {
         // the default final name contains the version, which must not change the hash
         build.setFinalName(Strings.CS.replace(protoBuild.getFinalName(), prototype.getVersion(), NORMALIZED_VERSION));
         Path basedir = projectToNormalize.getBasedir().toPath();
+        // the order matters: when a property is in several filter files, the last one wins
+        build.setFilters(protoBuild.getFilters().stream()
+                .map(it -> DigestUtils.normalize(basedir, Paths.get(it)))
+                .collect(Collectors.toList()));
         build.setResources(normalizeResources(protoBuild.getResources(), basedir));
         build.setTestResources(normalizeResources(protoBuild.getTestResources(), basedir));
         resultModel.setBuild(build);

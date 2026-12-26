@@ -133,7 +133,7 @@ public class DigestUtils {
      * Records only the name and the hash: the value may be private, and the build info can be shared.
      */
     public static DigestItem filteredProperty(HashChecksum checksum, String name, String value) {
-        return item("filteredProperty", name, checksum.update(value.getBytes(UTF_8)));
+        return item("filteredProperty", name, checksum.update((name + '\0' + value).getBytes(UTF_8)));
     }
 
     /**
