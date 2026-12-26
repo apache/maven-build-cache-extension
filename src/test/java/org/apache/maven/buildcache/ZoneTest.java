@@ -18,6 +18,7 @@
  */
 package org.apache.maven.buildcache;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -36,5 +37,11 @@ class ZoneTest {
     @ValueSource(strings = {"", " ", "ci,common", "ci common", ".", "..", "../ci", "ci/common", "ci\\common"})
     void rejectsOtherNames(String name) {
         assertThrows(IllegalArgumentException.class, () -> new Zone(name));
+    }
+
+    @Test
+    void defaultZoneEntryIsNamedAfterTheChecksumAlone() {
+        assertEquals("abc", new Zone("default-zone").buildEntryName("abc"));
+        assertEquals("abc@ci", new Zone("ci").buildEntryName("abc"));
     }
 }

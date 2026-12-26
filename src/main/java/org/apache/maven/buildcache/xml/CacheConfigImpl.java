@@ -123,8 +123,6 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
      */
     public static final String SKIP_SAVE = "maven.build.cache.skipSave";
 
-    private static final String DEFAULT_CACHE_ZONE = "default-zone";
-
     private static final Logger LOGGER = LoggerFactory.getLogger(CacheConfigImpl.class);
 
     private final XmlService xmlService;
@@ -563,8 +561,11 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
 
     @Override
     public Zone getOutputZone() {
-        return new Zone(StringUtils.defaultIfBlank(getProperty(OUTPUT_ZONE, null), DEFAULT_CACHE_ZONE)
-                .trim());
+        String name = getProperty(OUTPUT_ZONE, null);
+        if (StringUtils.isBlank(name)) {
+            return Zone.DEFAULT;
+        }
+        return new Zone(name.trim());
     }
 
     private List<Zone> parseZones(String commaSeparatedNames) {
@@ -575,7 +576,7 @@ public class CacheConfigImpl implements org.apache.maven.buildcache.xml.CacheCon
                 .map(Zone::new)
                 .collect(Collectors.toList());
         if (zones.isEmpty()) {
-            return Collections.singletonList(new Zone(DEFAULT_CACHE_ZONE));
+            return Collections.singletonList(Zone.DEFAULT);
         }
         return zones;
     }

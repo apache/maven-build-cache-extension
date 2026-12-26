@@ -236,7 +236,7 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
     public void clearCache(CacheContext context, Zone zone) {
         try {
             final Path buildCacheDir = buildCacheDir(context, zone);
-            Path artifactCacheDir = buildCacheDir.getParent().getParent();
+            Path artifactCacheDir = buildCacheDir.getParent();
 
             if (!Files.exists(artifactCacheDir)) {
                 return;
@@ -245,9 +245,9 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
             List<Path> cacheDirs = new ArrayList<>();
             try (DirectoryStream<Path> paths = Files.newDirectoryStream(artifactCacheDir)) {
                 for (Path dir : paths) {
-                    Path cacheDir = dir.resolve(zone.value());
-                    if (Files.isDirectory(cacheDir)) {
-                        cacheDirs.add(cacheDir);
+                    if (Files.isDirectory(dir)
+                            && zone.ownsEntry(dir.getFileName().toString())) {
+                        cacheDirs.add(dir);
                     }
                 }
             }
@@ -418,7 +418,8 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
         final MavenProject project = context.getProject();
         final Path artifactCacheDir =
                 artifactCacheDir(context.getSession(), project.getGroupId(), project.getArtifactId());
-        return artifactCacheDir.resolve(context.getInputInfo().getChecksum()).resolve(zone.value());
+        return artifactCacheDir.resolve(
+                zone.buildEntryName(context.getInputInfo().getChecksum()));
     }
 
     private Path artifactCacheDir(MavenSession session, String groupId, String artifactId) throws IOException {

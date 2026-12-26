@@ -274,8 +274,8 @@ public class RemoteCacheRepositoryImpl implements RemoteCacheRepository, Closeab
     }
 
     private String getResourceUrl(String filename, String groupId, String artifactId, String checksum, Zone zone) {
-        return MavenProjectInput.CACHE_IMPLEMENTATION_VERSION + "/" + groupId + "/" + artifactId + "/" + checksum + "/"
-                + zone + "/" + filename;
+        return MavenProjectInput.CACHE_IMPLEMENTATION_VERSION + "/" + groupId + "/" + artifactId + "/"
+                + zone.buildEntryName(checksum) + "/" + filename;
     }
 
     private void putToRemoteCache(byte[] bytes, String url) throws IOException {

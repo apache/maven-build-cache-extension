@@ -20,6 +20,8 @@ package org.apache.maven.buildcache;
 
 import java.util.regex.Pattern;
 
+import org.apache.commons.lang3.StringUtils;
+
 /**
  * A named partition of the cache for one project checksum. A build reads its input zones in order and
  * restores from the first hit, then saves its result into its output zone unless that zone already holds it,
@@ -30,6 +32,10 @@ import java.util.regex.Pattern;
 public class Zone {
 
     private static final Pattern VALID_NAME = Pattern.compile("[\\w-][\\w.-]*");
+
+    private static final String ENTRY_NAME_SEPARATOR = "@";
+
+    public static final Zone DEFAULT = new Zone("default-zone");
 
     private final String name;
 
@@ -43,6 +49,25 @@ public class Zone {
 
     public String value() {
         return name;
+    }
+
+    /**
+     * @return the name of the folder holding the entry of this zone for the given checksum: the bare checksum
+     * for the default zone, {@code <checksum>@<zone>} for the others
+     */
+    public String buildEntryName(String checksum) {
+        if (equals(DEFAULT)) {
+            return checksum;
+        }
+        return checksum + ENTRY_NAME_SEPARATOR + name;
+    }
+
+    /**
+     * @return true if the folder of that name holds an entry of this zone, whatever its checksum
+     */
+    public boolean ownsEntry(String entryName) {
+        String checksum = StringUtils.substringBefore(entryName, ENTRY_NAME_SEPARATOR);
+        return buildEntryName(checksum).equals(entryName);
     }
 
     @Override
