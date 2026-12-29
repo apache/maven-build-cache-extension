@@ -24,9 +24,11 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 
 import org.apache.maven.buildcache.its.junit.IntegrationTest;
+import org.apache.maven.buildcache.its.junit.IntegrationTestExtension;
 import org.apache.maven.buildcache.util.LogFileUtils;
 import org.apache.maven.it.VerificationException;
 import org.apache.maven.it.Verifier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,6 +44,11 @@ class EmptyClassesDirRestoreTest {
 
     private static final String SAVED = "Saved Build to local file: ";
     private static final String CANNOT_RESTORE = "Cannot restore project artifacts";
+
+    @BeforeEach
+    void clearCache() {
+        IntegrationTestExtension.deleteDir(Paths.get("target/build-cache/"));
+    }
 
     @Test
     void restoresEmptyClassesDir(Verifier verifier) throws Exception {
@@ -80,18 +87,77 @@ class EmptyClassesDirRestoreTest {
 
     @Test
     void failedCompilationIsNotRestored(Verifier verifier) throws Exception {
-        verifier.setAutoclean(false);
         CacheITUtils.writeFile(
                 Paths.get(verifier.getBasedir(), "src", "main", "java", "Broken.java"), "class Broken {");
 
+        assertFailureIsNotRestored(verifier, "compile");
+    }
+
+    @Test
+    void failedTestCompilationIsNotRestored(Verifier verifier) throws Exception {
+        CacheITUtils.writeFile(
+                Paths.get(verifier.getBasedir(), "src", "test", "java", "BrokenTest.java"), "class BrokenTest {");
+        // Copied to test-classes, so the directory is not empty
+        CacheITUtils.writeFile(Paths.get(verifier.getBasedir(), "src", "test", "resources", "data.txt"), "data");
+
+        assertFailureIsNotRestored(verifier, "test-compile");
+    }
+
+    private static void assertFailureIsNotRestored(Verifier verifier, String phase) throws Exception {
+        verifier.setAutoclean(false);
+
         verifier.setLogFileName("../log-ignored-error.txt");
         verifier.addCliOption("-Dmaven.compiler.failOnError=false");
-        verifier.executeGoals(Arrays.asList("clean", "compile"));
+        verifier.executeGoals(Arrays.asList("clean", phase));
 
         verifier.setLogFileName("../log-error.txt");
         verifier.getCliOptions().clear();
-        assertThrows(VerificationException.class, () -> verifier.executeGoals(Arrays.asList("clean", "compile")));
-        CacheITUtils.assertNotInLog(verifier, "Found cached build");
+        assertThrows(VerificationException.class, () -> verifier.executeGoals(Arrays.asList("clean", phase)));
+        CacheITUtils.assertNotInLog(verifier, CacheITUtils.CACHE_HIT);
         verifier.verifyTextInLog("COMPILATION ERROR");
+    }
+
+    @Test
+    void restoresCustomOutputWithoutTarget(Verifier verifier) throws Exception {
+        verifier.setAutoclean(false);
+        CacheITUtils.replaceInFile(
+                Paths.get(verifier.getBasedir(), "pom.xml"),
+                "<build>",
+                "<build><outputDirectory>custom-classes</outputDirectory>");
+
+        verifier.setLogFileName("../log-custom-1.txt");
+        verifier.executeGoal("compile");
+        verifier.verifyErrorFreeLog();
+
+        IntegrationTestExtension.deleteDir(Paths.get(verifier.getBasedir(), "target"));
+        verifier.setLogFileName("../log-custom-2.txt");
+        verifier.executeGoal("compile");
+        verifier.verifyErrorFreeLog();
+        CacheITUtils.assertCacheHit(verifier);
+        CacheITUtils.assertNotInLog(verifier, CANNOT_RESTORE);
+    }
+
+    @Test
+    void sourcesBehindLinkAreKept(Verifier verifier) throws Exception {
+        verifier.setAutoclean(false);
+        CacheITUtils.replaceInFile(
+                Paths.get(verifier.getBasedir(), "pom.xml"),
+                "<build>",
+                "<build><outputDirectory>target/link/main/resources</outputDirectory>");
+
+        verifier.setLogFileName("../log-link-1.txt");
+        verifier.executeGoals(Arrays.asList("clean", "compile"));
+        verifier.verifyErrorFreeLog();
+
+        // The output directory now leads to the sources
+        Path link = Paths.get(verifier.getBasedir(), "target", "link");
+        IntegrationTestExtension.deleteDir(link);
+        Files.createSymbolicLink(link, Paths.get("..", "src"));
+
+        verifier.setLogFileName("../log-link-2.txt");
+        verifier.executeGoal("compile");
+        verifier.verifyErrorFreeLog();
+        CacheITUtils.assertCacheHit(verifier);
+        verifier.verifyFilePresent("src/main/resources/excluded.txt");
     }
 }

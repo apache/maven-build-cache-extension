@@ -105,4 +105,26 @@ class PackagedDirectoryArtifactReactorRestoreTest {
         }
         verifier.verifyTextInLog("Skipping plugin execution (cached): resources:copy-resources");
     }
+
+    @Test
+    void emptyMainArtifactDirectoryResolvesFromReactor(Verifier verifier) throws Exception {
+        verifier.setAutoclean(false);
+        IntegrationTestExtension.deleteDir(Paths.get(verifier.getBasedir(), "upstream", "src", "main", "java"));
+        IntegrationTestExtension.deleteDir(Paths.get(verifier.getBasedir(), "downstream", "src", "main", "java"));
+        // The excluded resource only makes the resources plugin create an empty target/classes
+        CacheITUtils.writeFile(
+                Paths.get(verifier.getBasedir(), "upstream", "src", "main", "resources", "excluded.txt"), "excluded");
+        CacheITUtils.replaceInFile(
+                Paths.get(verifier.getBasedir(), "upstream", "pom.xml"),
+                "<build>",
+                "<build><resources><resource><directory>src/main/resources</directory>"
+                        + "<excludes><exclude>**/*</exclude></excludes></resource></resources>");
+
+        for (int i = 0; i < 2; i++) {
+            verifier.executeGoals(Arrays.asList("clean", "verify"));
+            verifier.verifyErrorFreeLog();
+        }
+        verifier.verifyTextInLog(UPSTREAM_RESTORED);
+        assertNotInLog(verifier, "Cannot restore project artifacts");
+    }
 }

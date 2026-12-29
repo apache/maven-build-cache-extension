@@ -58,6 +58,7 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -386,10 +387,16 @@ public class CacheControllerImpl implements CacheController {
     private void restoreDirectoryArtifact(MavenProject project, File cachedZip, Artifact artifact, Path restorationPath)
             throws IOException {
         // Files left by another build would end up in the jar. Only clean inside target, as a custom output directory
-        // could also hold sources.
-        final Path targetDir = Paths.get(project.getBuild().getDirectory()).normalize();
-        if (restorationPath.startsWith(targetDir) && !restorationPath.equals(targetDir)) {
-            PathUtils.delete(restorationPath);
+        // could also hold sources. Real paths, because a link inside target can lead to them too.
+        if (Files.isDirectory(restorationPath)) {
+            final Path targetDir = Paths.get(project.getBuild().getDirectory());
+            final Path realPath = restorationPath.toRealPath();
+            // A custom output directory can exist without target
+            if (Files.isDirectory(targetDir)
+                    && realPath.startsWith(targetDir.toRealPath())
+                    && !realPath.equals(targetDir.toRealPath())) {
+                PathUtils.cleanDirectory(realPath);
+            }
         }
         Files.createDirectories(restorationPath);
         // Give restored files fresh timestamps, as restoreRegularFileArtifact does. Downstream compilers decide
@@ -590,12 +597,42 @@ public class CacheControllerImpl implements CacheController {
     }
 
     /**
-     * Whether the fork would really compile this output: the skip flag isn't set and there are sources. If not,
-     * the cache entry needn't carry that output directory.
+     * Whether there is something to compile: the skip flag isn't set and there are sources. If not, the output
+     * directory can be missing.
      */
     private static boolean wouldCompile(
             MavenProject project, MavenSession session, String skipProperty, List<String> sourceRoots) {
         return !isFlagSet(project, session, skipProperty) && hasSourceFiles(sourceRoots);
+    }
+
+    /**
+     * Whether the main output is empty although there was something to compile. The compilation may have failed without
+     * failing the build, so the next build must compile again.
+     */
+    private boolean mayHaveFailedToCompile(
+            MavenProject project, MavenSession session, List<MojoExecution> mojoExecutions) throws IOException {
+        final File mainOutput = project.getArtifact().getFile();
+        return mainOutput != null
+                && mainOutput.isDirectory()
+                && !hasFiles(mainOutput.toPath())
+                && (hasSourceFiles(project.getCompileSourceRoots())
+                        || isTestOutputMissing(project, session, mojoExecutions));
+    }
+
+    /**
+     * Whether the tests should have been compiled but there are no test classes, so their compilation may have failed.
+     */
+    private static boolean isTestOutputMissing(
+            MavenProject project, MavenSession session, List<MojoExecution> mojoExecutions) {
+        if (mojoExecutions.stream().noneMatch(execution -> "testCompile".equals(execution.getGoal()))
+                || !wouldCompile(project, session, "maven.test.skip", project.getTestCompileSourceRoots())) {
+            return false;
+        }
+        final File testClasses = new File(project.getBuild().getTestOutputDirectory());
+        // Test resources can be there without any class
+        return !testClasses.isDirectory()
+                || FileUtils.listFiles(testClasses, new String[] {"class"}, true)
+                        .isEmpty();
     }
 
     /**
@@ -802,11 +839,7 @@ public class CacheControllerImpl implements CacheController {
                 return;
             }
 
-            if (hasArtifactFile
-                    && projectArtifact.getFile().isDirectory()
-                    && !hasFiles(projectArtifact.getFile().toPath())
-                    && hasSourceFiles(project.getCompileSourceRoots())) {
-                // The compilation may have failed without failing the build, so the next build must compile again
+            if (mayHaveFailedToCompile(project, session, mojoExecutions)) {
                 LOGGER.info("Skipping cache save: {} is empty but the module has sources", projectArtifact.getFile());
                 return;
             }
