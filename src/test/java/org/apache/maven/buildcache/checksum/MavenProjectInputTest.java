@@ -39,7 +39,10 @@ package org.apache.maven.buildcache.checksum;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
@@ -84,5 +87,12 @@ class MavenProjectInputTest {
         MavenProjectInput.walkDirectoryFiles(
                 Paths.get("src/test/resources/test-folder"), collectedFiles, DEFAULT_GLOB, true, it -> false);
         assertEquals(2, collectedFiles.size()); // both the non-hidden and the hidden pom are collected
+    }
+
+    @Test
+    void testFilesDifferingOnlyByCaseAreAllKept() {
+        SortedSet<Path> files = new TreeSet<>(new MavenProjectInput.PathIgnoringCaseComparator());
+        files.addAll(Arrays.asList(Paths.get("foo.txt"), Paths.get("Foo.txt"), Paths.get("Foo.txt")));
+        assertEquals(2, files.size());
     }
 }

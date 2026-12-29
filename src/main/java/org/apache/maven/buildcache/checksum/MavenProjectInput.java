@@ -953,7 +953,7 @@ public class MavenProjectInput {
     }
 
     /**
-     * PathIgnoringCaseComparator
+     * Sorts paths ignoring the case first, then by case.
      */
     public static class PathIgnoringCaseComparator implements Comparator<Path> {
 
@@ -965,7 +965,9 @@ public class MavenProjectInput {
                 s1 = s1.replaceAll("\\\\", "/");
                 s2 = s2.replaceAll("\\\\", "/");
             }
-            return s1.compareToIgnoreCase(s2);
+            int result = s1.compareToIgnoreCase(s2);
+            // Foo.txt and foo.txt can be two different files
+            return result != 0 ? result : s1.compareTo(s2);
         }
     }
 
