@@ -59,5 +59,8 @@ class TrackedPropertyMatchCacheHitTest {
         Assertions.assertNull(
                 findFirstLineContainingTextsInLogs(verifier, PARAM_MISMATCH),
                 "No parameter mismatch should be logged when skipTests values match");
+        Assertions.assertNull(
+                findFirstLineContainingTextsInLogs(verifier, "No parameter definition found"),
+                "Tracking a plugin that has no parameter definition is supported and should not log a warning");
     }
 }

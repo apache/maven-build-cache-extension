@@ -31,6 +31,7 @@ import java.nio.file.spi.FileSystemProvider;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -40,12 +41,20 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.apache.maven.buildcache.DefaultPluginScanConfig;
 import org.apache.maven.buildcache.hash.HashFactory;
 import org.apache.maven.buildcache.xml.config.Configuration;
+import org.apache.maven.buildcache.xml.config.ExecutionControl;
+import org.apache.maven.buildcache.xml.config.GoalReconciliation;
+import org.apache.maven.buildcache.xml.config.Reconcile;
 import org.apache.maven.buildcache.xml.config.Remote;
+import org.apache.maven.buildcache.xml.config.TrackedProperty;
 import org.apache.maven.execution.MavenExecutionRequest;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.plugin.MojoExecution;
+import org.apache.maven.plugin.descriptor.DuplicateParameterException;
+import org.apache.maven.plugin.descriptor.MojoDescriptor;
+import org.apache.maven.plugin.descriptor.Parameter;
+import org.apache.maven.plugin.descriptor.PluginDescriptor;
 import org.apache.maven.rtinfo.RuntimeInformation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -480,5 +489,59 @@ class CacheConfigImplTest {
         assertDefaults(
                 Pair.of("getUrl", () -> assertEquals("dummy.url.xyz", testObject.getUrl())),
                 Pair.of("isRemoteCacheEnabled", () -> assertTrue(testObject.isRemoteCacheEnabled())));
+    }
+
+    @Test
+    void defaultTrackingSkipsParametersThatThePluginNoLongerDeclares() throws DuplicateParameterException {
+        assertEquals(CacheState.INITIALIZED, testObject.initialize());
+
+        // A release newer than the latest definition that still declares "release" but dropped the other parameters.
+        assertEquals(
+                Collections.singletonList("release"),
+                trackedPropertyNames(compileExecution("99.0.0", "release", "parameterAddedLater")));
+    }
+
+    @Test
+    void explicitTrackingKeepsParametersThatThePluginDoesNotDeclare() throws DuplicateParameterException {
+        TrackedProperty property = new TrackedProperty();
+        property.setPropertyName("source");
+        GoalReconciliation goal = new GoalReconciliation();
+        goal.setArtifactId("maven-compiler-plugin");
+        goal.setGoal("compile");
+        goal.addReconcile(property);
+        Reconcile reconcile = new Reconcile();
+        reconcile.addPlugin(goal);
+        ExecutionControl executionControl = new ExecutionControl();
+        executionControl.setReconcile(reconcile);
+        testCacheConfig.setExecutionControl(executionControl);
+        assertEquals(CacheState.INITIALIZED, testObject.initialize());
+
+        assertEquals(Collections.singletonList("source"), trackedPropertyNames(compileExecution("99.0.0", "release")));
+    }
+
+    private List<String> trackedPropertyNames(MojoExecution execution) {
+        return testObject.getTrackedProperties(execution).stream()
+                .map(TrackedProperty::getPropertyName)
+                .collect(Collectors.toList());
+    }
+
+    private static MojoExecution compileExecution(String pluginVersion, String... declaredParameters)
+            throws DuplicateParameterException {
+        PluginDescriptor pluginDescriptor = new PluginDescriptor();
+        Plugin plugin = new Plugin();
+        plugin.setGroupId("org.apache.maven.plugins");
+        plugin.setArtifactId("maven-compiler-plugin");
+        plugin.setVersion(pluginVersion);
+        pluginDescriptor.setPlugin(plugin);
+
+        MojoDescriptor mojoDescriptor = new MojoDescriptor();
+        mojoDescriptor.setPluginDescriptor(pluginDescriptor);
+        mojoDescriptor.setGoal("compile");
+        for (String name : declaredParameters) {
+            Parameter parameter = new Parameter();
+            parameter.setName(name);
+            mojoDescriptor.addParameter(parameter);
+        }
+        return new MojoExecution(mojoDescriptor);
     }
 }

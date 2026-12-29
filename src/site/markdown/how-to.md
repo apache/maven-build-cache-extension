@@ -283,15 +283,20 @@ Leave it `false` when the property only changes execution policy or diagnostics 
 
 #### Validation Features
 
-The extension automatically validates reconciliation configurations and logs warnings/errors for:
+The extension validates your `<reconcile>` entries against its parameter definitions. It logs each of these warnings
+once per plugin version and goal in a build:
 
 * **Unknown parameters**: Parameters not defined in the plugin's parameter definition (WARN level)
   - May indicate a plugin version mismatch or renamed parameter
   - Suggests updating parameter definitions or removing the parameter from reconciliation
 
 * **Non-cache-key parameters in reconciliation**: Parameters without `<cache-key>true</cache-key>` (WARN level)
-  - Indicates that the parameter is not defined to invalidate the cache
+  - Indicates that the parameter is not tracked by default. Your entry still tracks it, so changing its value causes a
+    cache miss that may be unnecessary
   - Consider removing it or marking it as a cache key if changing it affects outputs or build success/failure
+
+The extension does not validate entries for a plugin or goal that has no parameter definition, or entries with an
+`expression`, whose `propertyName` need not be a plugin parameter. Both are supported and log no warning.
 
 #### Adding Parameter Definitions for New Plugins
 
@@ -391,6 +396,9 @@ The parameter validation system supports version-specific definitions to handle 
 - Plugin version `3.0.0` → Uses definition with `minVersion=3.0.0`
 - Plugin version `4.0.0` → Uses definition with `minVersion=3.0.0` (highest available)
 - SNAPSHOT versions are handled correctly (e.g., `3.0.0-SNAPSHOT` matches `minVersion=3.0.0`)
+
+When a newer plugin version no longer declares a parameter from the selected definition, the extension does not track
+that parameter by default.
 
 **Current Coverage**: Parameter definitions are included for `maven-compiler-plugin` and `maven-install-plugin`.
 
