@@ -147,6 +147,11 @@ public class CacheControllerImpl implements CacheController {
         final Set<String> restoredOutputClassifiers = new HashSet<>();
 
         /**
+         * The directory set as main artifact by the restore, so that other modules can use it.
+         */
+        File restoredDirectory;
+
+        /**
          * Tracks the staging directory path where pre-existing artifacts are moved.
          * Artifacts are moved here before mojos run and restored after save() completes.
          */
@@ -331,7 +336,8 @@ public class CacheControllerImpl implements CacheController {
         return true;
     }
 
-    private UnaryOperator<File> createRestorationToDiskConsumer(final MavenProject project, final Artifact artifact) {
+    private UnaryOperator<File> createRestorationToDiskConsumer(
+            final MavenProject project, final Artifact artifact, final ArtifactRestorationReport restorationReport) {
 
         if (cacheConfig.isRestoreOnDiskArtifacts() && MavenProjectInput.isRestoreOnDiskArtifacts(project)) {
             Path restorationPath = project.getBasedir()
@@ -343,6 +349,8 @@ public class CacheControllerImpl implements CacheController {
                 // Set to restored even if it fails later, we don't want multiple try
                 if (restored.compareAndSet(false, true)) {
                     verifyRestorationInsideProject(project, restorationPath);
+                    // Set this value before trying the restoration, to keep a trace of the attempt if it fails
+                    restorationReport.setRestoredFilesInProjectDirectory(true);
                     try {
                         restoreArtifactToDisk(project, file, artifact, restorationPath);
                     } catch (IOException e) {
@@ -442,7 +450,7 @@ public class CacheControllerImpl implements CacheController {
                         artifactInfo.getType(),
                         artifactInfo.getClassifier(),
                         downloadTask,
-                        createRestorationToDiskConsumer(project, artifactInfo));
+                        createRestorationToDiskConsumer(project, artifactInfo, restorationReport));
                 if (!cacheConfig.isLazyRestore()) {
                     restoredProjectArtifact.getFile();
                 }
@@ -476,7 +484,7 @@ public class CacheControllerImpl implements CacheController {
                                 attachedArtifactInfo.getType(),
                                 attachedArtifactInfo.getClassifier(),
                                 downloadTask,
-                                createRestorationToDiskConsumer(project, attachedArtifactInfo));
+                                createRestorationToDiskConsumer(project, attachedArtifactInfo, restorationReport));
                         if (!cacheConfig.isLazyRestore()) {
                             restoredAttachedArtifact.getFile();
                         }
@@ -487,13 +495,29 @@ public class CacheControllerImpl implements CacheController {
             // Actually modify project at the end in case something went wrong during restoration,
             // in which case, the project is unmodified and we continue with normal build.
             //
-            // Also, only restore the project artifact, if it was an actually fully build JAR,
-            // and not the cached compile results.
-            if (restoredProjectArtifact != null && !restoredProjectArtifactIsDirectory) {
-                project.setArtifact(restoredProjectArtifact);
-                // need to include package lifecycle to save build info for incremental builds
-                if (!project.hasLifecyclePhase("package")) {
-                    project.addLifecyclePhase("package");
+            // For regular file artifacts (e.g. JAR/WAR), replace the project artifact with the restored
+            // artifact. For directory artifacts (e.g. target/classes left as the main artifact by
+            // compile-only builds or packagings like Quarkus that do not replace it with a JAR during
+            // package), point the existing project artifact at the restored directory on disk so
+            // Maven's ReactorReader can resolve it even after package is recorded, while still letting
+            // package-phase plugins (e.g. jar:jar) update the artifact file on partial restores.
+            if (restoredProjectArtifact != null) {
+                if (!restoredProjectArtifactIsDirectory) {
+                    project.setArtifact(restoredProjectArtifact);
+                    // need to include package lifecycle to save build info for incremental builds
+                    if (!project.hasLifecyclePhase("package")) {
+                        project.addLifecyclePhase("package");
+                    }
+                } else if (cacheConfig.isRestoreOnDiskArtifacts()
+                        && MavenProjectInput.isRestoreOnDiskArtifacts(project)) {
+                    // Only bind directory artifacts when restored on disk; with restoreOnDiskArtifacts=false
+                    // the cached entry remains a zip archive, which would make jar:jar treat the module as
+                    // already packaged on partial restores and would trigger eager downloads under lazyRestore.
+                    File restoredFile = restoredProjectArtifact.getFile();
+                    if (restoredFile != null && restoredFile.isDirectory()) {
+                        project.getArtifact().setFile(restoredFile);
+                        state.restoredDirectory = restoredFile;
+                    }
                 }
             }
             for (org.apache.maven.artifact.Artifact attachedArtifact : restoredAttachedArtifacts) {
@@ -649,7 +673,14 @@ public class CacheControllerImpl implements CacheController {
             UnaryOperator<File> restoreToDiskConsumer) {
         ArtifactHandler handler = null;
 
-        if (artifactType != null) {
+        if (parent != null
+                && parent.getArtifactHandler() != null
+                && Objects.equals(parent.getType(), artifactType)
+                && Objects.equals(
+                        StringUtils.defaultString(parent.getClassifier()),
+                        StringUtils.defaultString(artifactClassifier))) {
+            handler = parent.getArtifactHandler();
+        } else if (artifactType != null) {
             handler = artifactHandlerManager.getArtifactHandler(artifactType);
         }
 
@@ -704,6 +735,7 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final MavenSession session = context.getSession();
         final ProjectCacheState state = getProjectState(project);
+        final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
         try {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
@@ -713,7 +745,6 @@ public class CacheControllerImpl implements CacheController {
 
             final HashFactory hashFactory = cacheConfig.getHashFactory();
             final HashAlgorithm algorithm = hashFactory.createAlgorithm();
-            final org.apache.maven.artifact.Artifact projectArtifact = project.getArtifact();
 
             // Cache compile outputs (classes, test-classes, generated sources) if enabled
             // This allows compile-only builds to create restorable cache entries
@@ -751,7 +782,10 @@ public class CacheControllerImpl implements CacheController {
             // are visible (stale files are moved to staging directory).
 
             // Check if project artifact is valid (exists and is correct type)
+            // A main artifact directory that was only restored is no reason to replace the entry.
+            // Same instance: a new compilation sets its own file.
             boolean hasArtifactFile = projectArtifact.getFile() != null
+                    && projectArtifact.getFile() != state.restoredDirectory
                     && projectArtifact.getFile().exists()
                     && (projectArtifact.getFile().isFile()
                             || (cacheCompile && projectArtifact.getFile().isDirectory()));
@@ -836,6 +870,7 @@ public class CacheControllerImpl implements CacheController {
             state.attachedResourcesPathsById.clear();
             state.attachedResourceCounter = 0;
             state.restoredOutputClassifiers.clear();
+            state.restoredDirectory = null;
             // stagingDirectory is NOT cleared here - it's cleared in restoreStagedArtifacts()
         }
     }
