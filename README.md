@@ -81,3 +81,5 @@ See the [`NOTICE`](./NOTICE) file for required notices and attributions.
 [Apache Maven X Account](https://x.com/ASFMavenProject)
 [Apache Maven Bluesky Account](https://bsky.app/profile/maven.apache.org)
 [Apache Maven Mastodon Account](https://mastodon.social/deck/@ASFMavenProject@fosstodon.org)
+
+See [AGENTS.md](AGENTS.md) for project-specific regression checks.
