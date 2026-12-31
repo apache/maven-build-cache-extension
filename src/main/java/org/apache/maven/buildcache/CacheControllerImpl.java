@@ -63,6 +63,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.maven.SessionScoped;
+import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.ArtifactHandler;
 import org.apache.maven.artifact.handler.manager.ArtifactHandlerManager;
 import org.apache.maven.buildcache.artifact.ArtifactRestorationReport;
@@ -144,6 +145,12 @@ public class CacheControllerImpl implements CacheController {
         final Map<String, Path> attachedResourcesPathsById = new HashMap<>();
         int attachedResourceCounter = 0;
         final Set<String> restoredOutputClassifiers = new HashSet<>();
+
+        /**
+         * The lookup whose entry was restored without its generated sources (restoreGeneratedSources=false).
+         * Not just a flag, as modules which only differ by version share this state.
+         */
+        CacheResult restoredWithoutGeneratedSources;
 
         /**
          * The directory set as main artifact by the restore, so that other modules can use it.
@@ -421,6 +428,8 @@ public class CacheControllerImpl implements CacheController {
         final MavenProject project = context.getProject();
         final ProjectCacheState state = getProjectState(project);
         ArtifactRestorationReport restorationReport = new ArtifactRestorationReport();
+        final boolean restoreGeneratedSources =
+                cacheConfig.isRestoreGeneratedSources() && MavenProjectInput.isRestoreGeneratedSources(project);
 
         try {
             RestoredArtifact restoredProjectArtifact = null;
@@ -455,8 +464,7 @@ public class CacheControllerImpl implements CacheController {
                         // restoring generated sources / extra output might be unnecessary in CI, could be disabled for
                         // performance reasons
                         // it may also be disabled on a per-project level (defaults to true - enable)
-                        if (cacheConfig.isRestoreGeneratedSources()
-                                && MavenProjectInput.isRestoreGeneratedSources(project)) {
+                        if (restoreGeneratedSources) {
                             // Set this value before trying the restoration, to keep a trace of the attempt if it fails
                             restorationReport.setRestoredFilesInProjectDirectory(true);
                             // generated sources artifact
@@ -516,6 +524,9 @@ public class CacheControllerImpl implements CacheController {
                         attachedArtifact.getType(),
                         attachedArtifact.getClassifier(),
                         attachedArtifact.getFile());
+            }
+            if (!restoreGeneratedSources) {
+                state.restoredWithoutGeneratedSources = cacheResult;
             }
             restorationReport.setSuccess(true);
         } catch (Exception e) {
@@ -792,6 +803,10 @@ public class CacheControllerImpl implements CacheController {
                 return;
             }
 
+            // Done after the check above: files of the previous entry are no reason to replace it
+            final List<org.apache.maven.artifact.Artifact> keptGeneratedSources =
+                    keepGeneratedSources(cacheResult, algorithm, project, attachedArtifactDtos);
+
             // Save the phases this build covered instead of the raw command-line goals. That keeps the stored
             // "highest completed goal" a real phase name even for a single goal (compiler:compile -> "compile"),
             // so a later phase build can compare against it without tripping over "Unsupported phase". If nothing
@@ -830,6 +845,10 @@ public class CacheControllerImpl implements CacheController {
                                 attachedArtifact.getFile().getName());
                     }
                 }
+            }
+
+            for (org.apache.maven.artifact.Artifact generatedSources : keptGeneratedSources) {
+                localCache.saveArtifactFile(cacheResult, generatedSources);
             }
 
             localCache.saveBuildInfo(cacheResult, build);
@@ -1354,6 +1373,75 @@ public class CacheControllerImpl implements CacheController {
                 state.attachedResourcesPathsById.put(classifier, relativePath);
                 LOGGER.debug("Attached directory: {}", candidateSubDir);
             }
+        }
+    }
+
+    /**
+     * Copies the generated sources which were not restored from the previous entry, as the plugins which generate them
+     * did not run in this build. A directory which exists now is never copied: it was written, or emptied, by this
+     * build, and the previous files could be obsolete.
+     *
+     * @param dtos where to add the description of the copied files
+     * @return the zips to save. They are not attached to the project, so that they are never deployed.
+     */
+    private List<org.apache.maven.artifact.Artifact> keepGeneratedSources(
+            CacheResult cacheResult, HashAlgorithm algorithm, MavenProject project, List<Artifact> dtos) {
+        final List<org.apache.maven.artifact.Artifact> kept = new ArrayList<>();
+        if (!cacheConfig.isCacheCompile() || getProjectState(project).restoredWithoutGeneratedSources != cacheResult) {
+            return kept;
+        }
+        for (Artifact previous : cacheResult.getBuildInfo().getAttachedArtifacts()) {
+            if (OutputType.fromClassifier(previous.getClassifier()) != OutputType.GENERATED_SOURCE) {
+                continue;
+            }
+            final String directory = FilenameUtils.separatorsToSystem(previous.getFilePath());
+            if (Files.exists(project.getBasedir().toPath().resolve(directory))) {
+                continue;
+            }
+            try {
+                final Path zip = Files.createTempFile("maven-incremental-", project.getArtifactId());
+                zip.toFile().deleteOnExit();
+                copyFromCache(cacheResult, previous, zip);
+                if (!algorithm.hash(zip).equals(previous.getFileHash())) {
+                    throw new IOException("Unexpected content in " + previous.getFileName());
+                }
+                // Not a number: another zip with that name may have been downloaded from the remote cache before
+                final String classifier = OutputType.GENERATED_SOURCE.getClassifierPrefix()
+                        + StringUtils.left(previous.getFileHash(), 16);
+                final DefaultArtifact artifact = new DefaultArtifact(
+                        project.getGroupId(),
+                        project.getArtifactId(),
+                        project.getVersion(),
+                        null,
+                        "zip",
+                        classifier,
+                        artifactHandlerManager.getArtifactHandler("zip"));
+                artifact.setFile(zip.toFile());
+                final Artifact dto = DtoUtils.createDto(artifact);
+                dto.setFilePath(previous.getFilePath());
+                dto.setFileHash(previous.getFileHash());
+                dto.setFileSize(previous.getFileSize());
+                dtos.add(dto);
+                kept.add(artifact);
+            } catch (IOException e) {
+                LOGGER.warn("Cannot keep {} in the new cache entry: {}", directory, e.toString());
+            }
+        }
+        return kept;
+    }
+
+    private void copyFromCache(CacheResult cacheResult, Artifact artifact, Path target) throws IOException {
+        final CacheContext context = cacheResult.getContext();
+        if (cacheResult.getSource() == CacheSource.REMOTE && cacheConfig.isRemoteCacheEnabled()) {
+            // Not through the local cache: its copy would be used later for the new entry, which reuses the file names
+            if (!remoteCache.getArtifactContent(context, artifact, target)) {
+                throw new IOException("Cannot download " + artifact.getFileName());
+            }
+        } else {
+            Files.copy(
+                    localCache.getArtifactFile(context, cacheResult.getSource(), artifact),
+                    target,
+                    StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
