@@ -50,6 +50,8 @@ class BuildSerializationRoundTripTest {
         original.setBuildServer("test-ci-server");
         original.set_final(true);
         original.setGoals(Arrays.asList("clean", "verify"));
+        original.setCompileSourceRoots(Arrays.asList("target/generated-sources/protobuf", "target/extra-gen"));
+        original.setTestCompileSourceRoots(Arrays.asList("target/generated-test-sources/protobuf"));
 
         byte[] bytes = xmlService.toBytes(original);
         assertNotNull(bytes, "Serialised bytes must not be null");
@@ -65,5 +67,13 @@ class BuildSerializationRoundTripTest {
         assertEquals(original.getBuildServer(), restored.getBuildServer(), "buildServer must survive round-trip");
         assertEquals(original.is_final(), restored.is_final(), "_final flag must survive round-trip");
         assertEquals(original.getGoals(), restored.getGoals(), "goals list must survive round-trip");
+        assertEquals(
+                original.getCompileSourceRoots(),
+                restored.getCompileSourceRoots(),
+                "compileSourceRoots list must survive round-trip");
+        assertEquals(
+                original.getTestCompileSourceRoots(),
+                restored.getTestCompileSourceRoots(),
+                "testCompileSourceRoots list must survive round-trip");
     }
 }

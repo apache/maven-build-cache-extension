@@ -161,6 +161,24 @@ under the License.
             <type>ProjectsInputInfo</type>
           </association>
         </field>
+        <field>
+          <name>compileSourceRoots</name>
+          <version>1.0.0+</version>
+          <association>
+            <type>String</type>
+            <multiplicity>*</multiplicity>
+          </association>
+          <description>Relative paths of generated compile source roots inside the build directory to re-register on restore.</description>
+        </field>
+        <field>
+          <name>testCompileSourceRoots</name>
+          <version>1.0.0+</version>
+          <association>
+            <type>String</type>
+            <multiplicity>*</multiplicity>
+          </association>
+          <description>Relative paths of generated test-compile source roots inside the build directory to re-register on restore.</description>
+        </field>
       </fields>
     </class>
 
