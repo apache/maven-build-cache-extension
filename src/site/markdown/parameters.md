@@ -131,6 +131,9 @@ The following elements are supported in `maven-build-cache-config.xml` but have 
 | `preserveTimestamps`  | `true`  | Preserve file and directory timestamps when saving and restoring cached outputs.                        |
 | `dirNames/dirName`    | —       | Additional output directories to include in cached artifacts beyond standard Maven output directories.   |
 
+These settings, the `<output><exclude>` patterns and `maven.build.cache.cacheCompile` are part of the cache key if they
+differ from the defaults, so builds with different settings use different cache entries.
+
 #### `<projectVersioning>` — version handling in cached artifacts
 
 ```xml

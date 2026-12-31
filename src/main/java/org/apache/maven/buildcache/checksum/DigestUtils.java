@@ -51,6 +51,10 @@ public class DigestUtils {
         return item("pom", effectivePom, checksum.update(effectivePom.getBytes(UTF_8)));
     }
 
+    public static DigestItem outputSetting(HashChecksum checksum, String setting) {
+        return item("outputSetting", setting, checksum.update(setting.getBytes(UTF_8)));
+    }
+
     public static DigestItem file(HashChecksum checksum, Path basedir, Path file) throws IOException {
         byte[] content = Files.readAllBytes(file);
         String normalized = normalize(basedir, file);

@@ -65,6 +65,7 @@ public class CacheDiff {
                     "Ensure the same algorithm as remote");
         }
         compareEffectivePoms(current.getProjectsInputInfo(), baseline.getProjectsInputInfo());
+        compareOutputSettings(current.getProjectsInputInfo(), baseline.getProjectsInputInfo());
         compareExecutions(current.getExecutions(), baseline.getExecutions());
         compareFiles(current.getProjectsInputInfo(), baseline.getProjectsInputInfo());
         compareDependencies(current.getProjectsInputInfo(), baseline.getProjectsInputInfo());
@@ -91,6 +92,26 @@ public class CacheDiff {
                     "Compare raw content of effective poms and eliminate differences. "
                             + "See How-To for common techniques");
         }
+    }
+
+    private void compareOutputSettings(ProjectsInputInfo current, ProjectsInputInfo baseline) {
+        final List<String> currentSettings = outputSettings(current);
+        final List<String> baselineSettings = outputSettings(baseline);
+        if (!currentSettings.equals(baselineSettings)) {
+            addNewMismatch(
+                    "output settings",
+                    currentSettings.toString(),
+                    baselineSettings.toString(),
+                    "Different settings store different outputs in the cache",
+                    "Use the same attachedOutputs, output excludes and cacheCompile property in both builds");
+        }
+    }
+
+    private static List<String> outputSettings(ProjectsInputInfo projectInputs) {
+        return projectInputs.getItems().stream()
+                .filter(item -> "outputSetting".equals(item.getType()))
+                .map(DigestItem::getValue)
+                .collect(Collectors.toList());
     }
 
     public static Optional<DigestItem> findPom(ProjectsInputInfo projectInputs) {
