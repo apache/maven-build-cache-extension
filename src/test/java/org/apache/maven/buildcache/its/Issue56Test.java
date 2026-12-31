@@ -37,6 +37,6 @@ class Issue56Test {
         verifier.setSystemProperty("enforcer.rules", "requireJavaVersion");
         verifier.verifyErrorFreeLog();
         verifier.verifyTextInLog(
-                "[WARNING] Cannot find a Mojo parameter 'commandLineRules' to read for Mojo org.apache.maven.plugins:maven-enforcer-plugin:3.2.1:enforce {execution: enforce=maven-java}. This parameter should be ignored");
+                "[WARNING] Cannot find a Mojo parameter 'commandLineRules' to read for Mojo org.apache.maven.plugins:maven-enforcer-plugin:3.2.1:enforce {execution: enforce=maven-java}. The build cache ignores this parameter");
     }
 }

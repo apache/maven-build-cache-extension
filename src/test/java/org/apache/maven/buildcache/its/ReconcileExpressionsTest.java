@@ -56,6 +56,8 @@ class ReconcileExpressionsTest {
         verifier.executeGoal("compile");
         verifier.verifyErrorFreeLog();
         verifyTextNotInLog(verifier, RESTORED_MESSAGE);
+        // The names of properties tracked through expressions need not be plugin parameters
+        verifyTextNotInLog(verifier, "Unknown parameter");
 
         // Second build with same expressions - should restore from cache
         verifier.setLogFileName("../log-2.txt");

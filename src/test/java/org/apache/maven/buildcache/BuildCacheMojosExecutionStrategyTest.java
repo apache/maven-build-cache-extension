@@ -40,6 +40,7 @@ import org.apache.maven.buildcache.xml.build.PropertyValue;
 import org.apache.maven.buildcache.xml.config.TrackedProperty;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.execution.scope.internal.MojoExecutionScope;
+import org.apache.maven.lifecycle.LifecycleExecutionException;
 import org.apache.maven.plugin.MavenPluginManager;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionRunner;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -91,7 +93,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         @Test
-        void testBasicParamsMatching() {
+        void testBasicParamsMatching() throws LifecycleExecutionException {
 
             boolean windows = SystemUtils.IS_OS_WINDOWS;
 
@@ -129,7 +131,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         @Test
-        void testSkipValue() {
+        void testSkipValue() throws LifecycleExecutionException {
 
             String propertyName = "anyObject";
 
@@ -158,7 +160,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         @Test
-        void testDefaultValue() {
+        void testDefaultValue() throws LifecycleExecutionException {
 
             String propertyName = "anyObject";
 
@@ -186,7 +188,7 @@ class BuildCacheMojosExecutionStrategyTest {
         }
 
         @Test
-        void testMismatch() {
+        void testMismatch() throws LifecycleExecutionException {
 
             String propertyName = "anyObject";
 
@@ -208,6 +210,27 @@ class BuildCacheMojosExecutionStrategyTest {
             testMojo.setAnyObject("2");
 
             assertFalse(strategy.isParamsMatched(projectMock, sessionMock, executionMock, testMojo, cacheRecordMock));
+        }
+
+        @Test
+        void trackedParameterWithoutFieldOrGetterFailsTheBuild() {
+            // The cache record has no value, so before the fix both sides compared as "null" and the entry was reused.
+            TrackedProperty config = new TrackedProperty();
+            config.setPropertyName("missingParameter");
+
+            when(cacheConfigMock.getTrackedProperties(executionMock)).thenReturn(Arrays.asList(config));
+            when(cacheRecordMock.getProperties()).thenReturn(Collections.emptyList());
+            when(projectMock.getBasedir()).thenReturn(new File("."));
+
+            LifecycleExecutionException failure = assertThrows(
+                    LifecycleExecutionException.class,
+                    () -> strategy.isParamsMatched(
+                            projectMock, sessionMock, executionMock, new TestMojo(), cacheRecordMock));
+
+            assertTrue(failure.getMessage().contains("'missingParameter'"), failure.getMessage());
+            assertTrue(
+                    failure.getMessage().contains(MojoPropertySnapshot.UNREADABLE_TRACKED_PARAMETER_DOCUMENTATION),
+                    failure.getMessage());
         }
 
         private Pair<TrackedProperty, PropertyValue> setupProperty(String propertyName, String value) {
