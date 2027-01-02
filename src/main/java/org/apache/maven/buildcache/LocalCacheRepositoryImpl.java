@@ -437,7 +437,7 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
     }
 
     private Path remoteBuildPath(CacheContext context, String filename) throws IOException {
-        return remoteBuildDir(context).resolve(filename);
+        return resolveInside(remoteBuildDir(context), filename);
     }
 
     private Path localBuildPath(CacheContext context, String filename, boolean createDir) throws IOException {
@@ -445,7 +445,18 @@ public class LocalCacheRepositoryImpl implements LocalCacheRepository {
         if (createDir) {
             Files.createDirectories(localBuildDir);
         }
-        return localBuildDir.resolve(filename);
+        return resolveInside(localBuildDir, filename);
+    }
+
+    /**
+     * File names can come from a downloaded build info, so make sure they stay in the directory of the cache entry.
+     */
+    private static Path resolveInside(Path dir, String filename) throws IOException {
+        final Path file = dir.resolve(filename).normalize();
+        if (!file.startsWith(dir.normalize())) {
+            throw new IOException("File name points outside of the cache entry: " + filename);
+        }
+        return file;
     }
 
     private Path remoteBuildDir(CacheContext context) throws IOException {
