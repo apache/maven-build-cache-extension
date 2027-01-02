@@ -46,7 +46,7 @@ public class MojoParametersListener implements MojoExecutionListener {
     private static final Logger LOGGER = LoggerFactory.getLogger(MojoParametersListener.class);
 
     @SuppressWarnings("checkstyle:LineLength")
-    private final ConcurrentMap<MavenProject, Map<String, MojoExecutionEvent>> projectExecutions =
+    private final ConcurrentMap<ProjectKey, Map<String, MojoExecutionEvent>> projectExecutions =
             new ConcurrentHashMap<>();
 
     private CacheState cacheState = DISABLED;
@@ -61,15 +61,11 @@ public class MojoParametersListener implements MojoExecutionListener {
                 cacheState);
         if (cacheState == INITIALIZED) {
             final MavenProject project = event.getProject();
-            Map<String, MojoExecutionEvent> projectEvents = projectExecutions.get(project);
-            if (projectEvents == null) {
-                Map<String, MojoExecutionEvent> candidate = new ConcurrentHashMap<>();
-                projectEvents = projectExecutions.putIfAbsent(project, candidate);
-                if (projectEvents == null) {
-                    projectEvents = candidate;
-                }
+            if (project != null) {
+                projectExecutions
+                        .computeIfAbsent(new ProjectKey(project), key -> new ConcurrentHashMap<>())
+                        .put(executionKey, event);
             }
-            projectEvents.put(executionKey, event);
         }
     }
 
@@ -84,10 +80,34 @@ public class MojoParametersListener implements MojoExecutionListener {
     }
 
     public Map<String, MojoExecutionEvent> getProjectExecutions(MavenProject project) {
-        return projectExecutions.get(project);
+        return project != null ? projectExecutions.get(new ProjectKey(project)) : null;
+    }
+
+    public void removeProjectExecutions(MavenProject project) {
+        if (project != null) {
+            projectExecutions.remove(new ProjectKey(project));
+        }
     }
 
     public void setCacheState(CacheState cacheState) {
         this.cacheState = cacheState;
+    }
+
+    private static final class ProjectKey {
+        private final MavenProject project;
+
+        private ProjectKey(MavenProject project) {
+            this.project = project;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            return this == obj || (obj instanceof ProjectKey && project == ((ProjectKey) obj).project);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(project);
+        }
     }
 }

@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.SystemUtils;
@@ -39,8 +40,11 @@ import org.apache.maven.buildcache.xml.build.ProjectsInputInfo;
 import org.apache.maven.buildcache.xml.build.PropertyValue;
 import org.apache.maven.buildcache.xml.config.TrackedProperty;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.execution.MojoExecutionEvent;
 import org.apache.maven.execution.scope.internal.MojoExecutionScope;
+import org.apache.maven.lifecycle.LifecycleExecutionException;
 import org.apache.maven.plugin.MavenPluginManager;
+import org.apache.maven.plugin.Mojo;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionRunner;
 import org.apache.maven.plugin.descriptor.MojoDescriptor;
@@ -51,11 +55,15 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -227,6 +235,7 @@ class BuildCacheMojosExecutionStrategyTest {
 
         private CacheController cacheController;
         private CacheConfig cacheConfig;
+        private MojoParametersListener mojoListener;
         private LifecyclePhasesHelper lifecyclePhasesHelper;
         private BuildCacheMojosExecutionStrategy strategy;
         private MavenProject project;
@@ -238,11 +247,12 @@ class BuildCacheMojosExecutionStrategyTest {
         void setUp() {
             cacheController = mock(CacheController.class);
             cacheConfig = mock(CacheConfig.class);
+            mojoListener = mock(MojoParametersListener.class);
             lifecyclePhasesHelper = mock(LifecyclePhasesHelper.class);
             strategy = new BuildCacheMojosExecutionStrategy(
                     cacheController,
                     cacheConfig,
-                    mock(MojoParametersListener.class),
+                    mojoListener,
                     lifecyclePhasesHelper,
                     mock(MavenPluginManager.class),
                     mock(MojoExecutionScope.class));
@@ -367,6 +377,60 @@ class BuildCacheMojosExecutionStrategyTest {
             strategy.execute(mojoExecutions, session, runner);
 
             assertEquals("HIT", project.getContextValue(ProjectCacheStatus.STATUS_CONTEXT_KEY));
+            verify(mojoListener).removeProjectExecutions(project);
+        }
+
+        @Test
+        void removesProjectExecutionsWhenMojoExecutionFails() throws Exception {
+            lookupReturns(CacheResult.empty(context()));
+            doThrow(new LifecycleExecutionException("boom")).when(runner).run(any());
+
+            assertThrows(LifecycleExecutionException.class, () -> strategy.execute(mojoExecutions, session, runner));
+
+            verify(mojoListener).removeProjectExecutions(project);
+        }
+
+        @Test
+        void releasesRecordedMojoEventsAfterSaveToCache() throws Exception {
+            MojoParametersListener realListener = new MojoParametersListener();
+            BuildCacheMojosExecutionStrategy strategyWithRealListener = new BuildCacheMojosExecutionStrategy(
+                    cacheController,
+                    cacheConfig,
+                    realListener,
+                    lifecyclePhasesHelper,
+                    mock(MavenPluginManager.class),
+                    mock(MojoExecutionScope.class));
+            MojoExecution compile = mojoExecutions.get(0);
+            when(compile.getExecutionId()).thenReturn("default-compile");
+            when(compile.getGoal()).thenReturn("compile");
+            when(compile.getArtifactId()).thenReturn("maven-compiler-plugin");
+            when(compile.getGroupId()).thenReturn("org.apache.maven.plugins");
+            MojoExecutionEvent event = new MojoExecutionEvent(session, project, compile, mock(Mojo.class));
+
+            lookupReturns(CacheResult.empty(context()));
+            doAnswer(invocation -> {
+                        realListener.beforeMojoExecution(event);
+                        return null;
+                    })
+                    .when(runner)
+                    .run(compile);
+
+            List<MojoExecutionEvent> savedEvents = new ArrayList<>();
+            doAnswer(invocation -> {
+                        Map<String, MojoExecutionEvent> events = invocation.getArgument(2);
+                        if (events != null) {
+                            savedEvents.addAll(events.values());
+                        }
+                        return null;
+                    })
+                    .when(cacheController)
+                    .save(any(), eq(mojoExecutions), any());
+
+            strategyWithRealListener.execute(mojoExecutions, session, runner);
+
+            assertEquals(1, savedEvents.size());
+            assertSame(event, savedEvents.get(0));
+            assertNull(realListener.getProjectExecutions(project));
         }
 
         private void lookupReturns(CacheResult result) {
