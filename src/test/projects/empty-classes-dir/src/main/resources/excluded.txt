@@ -1,0 +1,1 @@
+Not copied to target/classes, it only makes the resources plugin create an empty output directory.

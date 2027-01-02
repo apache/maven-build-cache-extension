@@ -58,7 +58,9 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.io.file.PathUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.mutable.MutableBoolean;
@@ -339,7 +341,10 @@ public class CacheControllerImpl implements CacheController {
             final MavenProject project, final Artifact artifact, final ArtifactRestorationReport restorationReport) {
 
         if (cacheConfig.isRestoreOnDiskArtifacts() && MavenProjectInput.isRestoreOnDiskArtifacts(project)) {
-            Path restorationPath = project.getBasedir().toPath().resolve(artifact.getFilePath());
+            Path restorationPath = project.getBasedir()
+                    .toPath()
+                    .resolve(artifact.getFilePath())
+                    .normalize();
             final AtomicBoolean restored = new AtomicBoolean(false);
             return file -> {
                 // Set to restored even if it fails later, we don't want multiple try
@@ -348,7 +353,7 @@ public class CacheControllerImpl implements CacheController {
                     // Set this value before trying the restoration, to keep a trace of the attempt if it fails
                     restorationReport.setRestoredFilesInProjectDirectory(true);
                     try {
-                        restoreArtifactToDisk(file, artifact, restorationPath);
+                        restoreArtifactToDisk(project, file, artifact, restorationPath);
                     } catch (IOException e) {
                         LOGGER.error("Cannot restore file " + artifact.getFileName(), e);
                         throw new RuntimeException(e);
@@ -365,23 +370,35 @@ public class CacheControllerImpl implements CacheController {
      * Restores an artifact from cache to disk, handling both regular files and directory artifacts.
      * Directory artifacts (cached as zips) are unzipped back to their original directory structure.
      */
-    private void restoreArtifactToDisk(File cachedFile, Artifact artifact, Path restorationPath) throws IOException {
+    private void restoreArtifactToDisk(MavenProject project, File cachedFile, Artifact artifact, Path restorationPath)
+            throws IOException {
         // Check the explicit isDirectory flag set during save.
         // Directory artifacts (e.g., target/classes) are saved as zips and need to be unzipped on restore.
         if (artifact.isIsDirectory()) {
-            restoreDirectoryArtifact(cachedFile, artifact, restorationPath);
+            restoreDirectoryArtifact(project, cachedFile, artifact, restorationPath);
         } else {
             restoreRegularFileArtifact(cachedFile, artifact, restorationPath);
         }
     }
 
     /**
-     * Restores a directory artifact by unzipping the cached zip file.
+     * Restores a directory artifact by unzipping the cached zip file. The directory is emptied first.
      */
-    private void restoreDirectoryArtifact(File cachedZip, Artifact artifact, Path restorationPath) throws IOException {
-        if (!Files.exists(restorationPath)) {
-            Files.createDirectories(restorationPath);
+    private void restoreDirectoryArtifact(MavenProject project, File cachedZip, Artifact artifact, Path restorationPath)
+            throws IOException {
+        // Files left by another build would end up in the jar. Only clean inside target, as a custom output directory
+        // could also hold sources. Real paths, because a link inside target can lead to them too.
+        if (Files.isDirectory(restorationPath)) {
+            final Path targetDir = Paths.get(project.getBuild().getDirectory());
+            final Path realPath = restorationPath.toRealPath();
+            // A custom output directory can exist without target
+            if (Files.isDirectory(targetDir)
+                    && realPath.startsWith(targetDir.toRealPath())
+                    && !realPath.equals(targetDir.toRealPath())) {
+                PathUtils.cleanDirectory(realPath);
+            }
         }
+        Files.createDirectories(restorationPath);
         // Give restored files fresh timestamps, as restoreRegularFileArtifact does. Downstream compilers decide
         // whether to recompile by comparing timestamps, so restoring an older version of these classes with its
         // original timestamps would leave modules compiled against a different version of them.
@@ -580,12 +597,42 @@ public class CacheControllerImpl implements CacheController {
     }
 
     /**
-     * Whether the fork would really compile this output: the skip flag isn't set and there are sources. If not,
-     * the cache entry needn't carry that output directory.
+     * Whether there is something to compile: the skip flag isn't set and there are sources. If not, the output
+     * directory can be missing.
      */
     private static boolean wouldCompile(
             MavenProject project, MavenSession session, String skipProperty, List<String> sourceRoots) {
         return !isFlagSet(project, session, skipProperty) && hasSourceFiles(sourceRoots);
+    }
+
+    /**
+     * Whether the main output is empty although there was something to compile. The compilation may have failed without
+     * failing the build, so the next build must compile again.
+     */
+    private boolean mayHaveFailedToCompile(
+            MavenProject project, MavenSession session, List<MojoExecution> mojoExecutions) throws IOException {
+        final File mainOutput = project.getArtifact().getFile();
+        return mainOutput != null
+                && mainOutput.isDirectory()
+                && !hasFiles(mainOutput.toPath())
+                && (hasSourceFiles(project.getCompileSourceRoots())
+                        || isTestOutputMissing(project, session, mojoExecutions));
+    }
+
+    /**
+     * Whether the tests should have been compiled but there are no test classes, so their compilation may have failed.
+     */
+    private static boolean isTestOutputMissing(
+            MavenProject project, MavenSession session, List<MojoExecution> mojoExecutions) {
+        if (mojoExecutions.stream().noneMatch(execution -> "testCompile".equals(execution.getGoal()))
+                || !wouldCompile(project, session, "maven.test.skip", project.getTestCompileSourceRoots())) {
+            return false;
+        }
+        final File testClasses = new File(project.getBuild().getTestOutputDirectory());
+        // Test resources can be there without any class
+        return !testClasses.isDirectory()
+                || FileUtils.listFiles(testClasses, new String[] {"class"}, true)
+                        .isEmpty();
     }
 
     /**
@@ -792,6 +839,11 @@ public class CacheControllerImpl implements CacheController {
                 return;
             }
 
+            if (mayHaveFailedToCompile(project, session, mojoExecutions)) {
+                LOGGER.info("Skipping cache save: {} is empty but the module has sources", projectArtifact.getFile());
+                return;
+            }
+
             // Save the phases this build covered instead of the raw command-line goals. That keeps the stored
             // "highest completed goal" a real phase name even for a single goal (compiler:compile -> "compile"),
             // so a later phase build can compare against it without tripping over "Unsupported phase". If nothing
@@ -888,21 +940,20 @@ public class CacheControllerImpl implements CacheController {
             File originalFile)
             throws IOException {
         Path tempZip = Files.createTempFile("maven-cache-", "-" + project.getArtifactId() + ".zip");
-        boolean hasFiles = CacheUtils.zip(
-                originalFile.toPath(),
-                tempZip,
-                "*",
-                cacheConfig.isPreservePermissions(),
-                cacheConfig.isPreserveTimestamps());
-        if (hasFiles) {
+        try {
+            // An empty directory is saved too, so a zip missing on restore always means a broken entry
+            CacheUtils.zip(
+                    originalFile.toPath(),
+                    tempZip,
+                    "*",
+                    cacheConfig.isPreservePermissions(),
+                    cacheConfig.isPreserveTimestamps());
             // Temporarily replace artifact file with zip for saving
             projectArtifact.setFile(tempZip.toFile());
             localCache.saveArtifactFile(cacheResult, projectArtifact);
             LOGGER.debug("Saved directory artifact as zip: {} -> {}", originalFile, tempZip);
-            // Clean up temp file after it's been saved to cache
+        } finally {
             Files.deleteIfExists(tempZip);
-        } else {
-            LOGGER.info("Skipping empty directory artifact: {}", originalFile);
         }
     }
 
