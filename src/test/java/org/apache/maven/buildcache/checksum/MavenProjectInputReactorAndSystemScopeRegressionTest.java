@@ -159,9 +159,10 @@ class MavenProjectInputReactorAndSystemScopeRegressionTest {
         dependency.setSystemPath(systemJar.toString());
         dependency.setOptional(true);
 
-        Method resolveArtifact = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifact =
+                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class, List.class);
         resolveArtifact.setAccessible(true);
-        DigestItem digest = (DigestItem) resolveArtifact.invoke(mavenProjectInput, dependency);
+        DigestItem digest = (DigestItem) resolveArtifact.invoke(mavenProjectInput, dependency, Collections.emptyList());
 
         String expectedHash = HashFactory.SHA1.createAlgorithm().hash(systemJar);
         assertEquals(expectedHash, digest.getHash());
@@ -191,12 +192,12 @@ class MavenProjectInputReactorAndSystemScopeRegressionTest {
         when(projectInfo.getChecksum()).thenReturn("reactorChecksum");
         when(projectInputCalculator.calculateInput(reactorProject)).thenReturn(projectInfo);
 
-        Method getMutableDependenciesHashes =
-                MavenProjectInput.class.getDeclaredMethod("getMutableDependenciesHashes", String.class, List.class);
+        Method getMutableDependenciesHashes = MavenProjectInput.class.getDeclaredMethod(
+                "getMutableDependenciesHashes", String.class, List.class, List.class);
         getMutableDependenciesHashes.setAccessible(true);
 
-        SortedMap<String, String> hashes = (SortedMap<String, String>)
-                getMutableDependenciesHashes.invoke(mavenProjectInput, "", Collections.singletonList(dependency));
+        SortedMap<String, String> hashes = (SortedMap<String, String>) getMutableDependenciesHashes.invoke(
+                mavenProjectInput, "", Collections.singletonList(dependency), Collections.emptyList());
 
         assertEquals("reactorChecksum", hashes.get("com.example:reactor-artifact:jar"));
 

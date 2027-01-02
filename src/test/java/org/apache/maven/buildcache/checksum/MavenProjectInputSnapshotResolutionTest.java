@@ -179,11 +179,12 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod =
+                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class, List.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
-            resolveArtifactMethod.invoke(mavenProjectInput, dependency);
+            resolveArtifactMethod.invoke(mavenProjectInput, dependency, project.getRemoteProjectRepositories());
         } catch (Exception e) {
             // We expect this to fail because ArtifactResult.isResolved() returns false
             // But we can still verify that the ArtifactRequest was created correctly
@@ -243,11 +244,12 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod =
+                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class, List.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
-            resolveArtifactMethod.invoke(mavenProjectInput, dependency);
+            resolveArtifactMethod.invoke(mavenProjectInput, dependency, project.getRemoteProjectRepositories());
         } catch (Exception e) {
             // We expect this to fail because ArtifactResult.isResolved() returns false
             // But we can still verify that the ArtifactRequest was created correctly
@@ -307,11 +309,12 @@ class MavenProjectInputSnapshotResolutionTest {
                 .thenReturn(artifactResult);
 
         // When: Call the resolveArtifact method directly using reflection
-        Method resolveArtifactMethod = MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class);
+        Method resolveArtifactMethod =
+                MavenProjectInput.class.getDeclaredMethod("resolveArtifact", Dependency.class, List.class);
         resolveArtifactMethod.setAccessible(true);
 
         try {
-            resolveArtifactMethod.invoke(mavenProjectInput, dependency);
+            resolveArtifactMethod.invoke(mavenProjectInput, dependency, project.getRemoteProjectRepositories());
         } catch (Exception e) {
             // We expect this to fail because ArtifactResult.isResolved() returns false
             // But we can still verify that the ArtifactRequest was created correctly
