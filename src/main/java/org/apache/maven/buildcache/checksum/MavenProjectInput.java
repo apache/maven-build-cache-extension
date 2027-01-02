@@ -49,6 +49,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.Strings;
 import org.apache.maven.artifact.Artifact;
@@ -84,6 +88,7 @@ import org.apache.maven.model.PluginExecution;
 import org.apache.maven.model.Resource;
 import org.apache.maven.model.io.xpp3.MavenXpp3Writer;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.introspection.ReflectionValueExtractor;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.DefaultArtifactType;
 import org.eclipse.aether.resolution.ArtifactRequest;
@@ -126,6 +131,11 @@ public class MavenProjectInput {
      * Flag to control if we should check values from plugin configs as file system objects
      */
     private static final String CACHE_PROCESS_PLUGINS = "maven.build.cache.processPlugins";
+
+    /**
+     * What Maven replaces in a filtered resource: {@code ${name}} or {@code @name@}
+     */
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^{}]+)}|@([^@\\s]+)(?=@)");
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MavenProjectInput.class);
 
@@ -188,15 +198,18 @@ public class MavenProjectInput {
 
         final String effectivePom = getEffectivePom(normalizedModelProvider.normalizedModel(project));
         final SortedSet<Path> inputFiles = getInputFiles();
+        final SortedMap<String, String> filteredProperties = getFilteredProperties(inputFiles);
         final SortedMap<String, String> dependenciesChecksum = getMutableDependencies();
         final SortedMap<String, String> pluginDependenciesChecksum = getMutablePluginDependencies();
 
         final long t1 = System.currentTimeMillis();
 
-        // hash items: effective pom + version + input files paths + input files contents + dependencies
+        // hash items: effective pom + version + input files paths + input files contents + filtered
+        // properties + dependencies
         final int count = 1
                 + (config.calculateProjectVersionChecksum() ? 1 : 0)
                 + 2 * inputFiles.size()
+                + filteredProperties.size()
                 + dependenciesChecksum.size()
                 + pluginDependenciesChecksum.size();
 
@@ -236,6 +249,10 @@ public class MavenProjectInput {
         }
         if (compareWithBaseline) {
             LOGGER.info("Source code: {}", sourcesMatched ? "MATCHED" : "OUT OF DATE");
+        }
+
+        for (Map.Entry<String, String> entry : filteredProperties.entrySet()) {
+            items.add(DigestUtils.filteredProperty(checksum, entry.getKey(), entry.getValue()));
         }
 
         boolean dependenciesMatched = true;
@@ -375,6 +392,10 @@ public class MavenProjectInput {
                     Paths.get(testResource.getDirectory()), projectGlob, recursive, false, collectedFiles, visitedDirs);
         }
 
+        for (String filter : build.getFilters()) {
+            startWalk(Paths.get(filter), projectGlob, recursive, false, collectedFiles, visitedDirs);
+        }
+
         Properties properties = project.getProperties();
         for (String name : properties.stringPropertyNames()) {
             if (name.startsWith(CACHE_INPUT_NAME) && !CACHE_INPUT_GLOB_NAME.equals(name)) {
@@ -425,6 +446,74 @@ public class MavenProjectInput {
         LOGGER.debug("Src input: {}", sorted);
 
         return sorted;
+    }
+
+    /**
+     * Finds the properties and {@code project.*} values used in filtered resources and filter files. Their values are
+     * copied into the build output.
+     */
+    private SortedMap<String, String> getFilteredProperties(SortedSet<Path> inputFiles) throws IOException {
+        final List<Path> filteredPaths = Stream.concat(
+                        project.getBuild().getResources().stream(), project.getBuild().getTestResources().stream())
+                .filter(Resource::isFiltering)
+                .map(resource -> convertToAbsolutePath(Paths.get(resource.getDirectory())))
+                .collect(Collectors.toList());
+        final SortedMap<String, String> result = new TreeMap<>();
+        if (filteredPaths.isEmpty()) {
+            return result;
+        }
+        final String rootDir = CacheUtils.getMultimoduleRoot(session).toString();
+        final Set<String> names = new HashSet<>();
+        // the last one wins, as when Maven filters
+        final Properties properties = new Properties();
+        properties.putAll(project.getProperties());
+        properties.putAll(session.getSystemProperties());
+        properties.putAll(session.getUserProperties());
+        // a filter file can use other properties in its values
+        for (String filter : project.getBuild().getFilters()) {
+            filteredPaths.add(convertToAbsolutePath(Paths.get(filter)));
+        }
+        for (Path file : inputFiles) {
+            if (filteredPaths.stream().noneMatch(file::startsWith)) {
+                continue;
+            }
+            // this charset can read any file, even a binary one
+            final Matcher matcher =
+                    PLACEHOLDER.matcher(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
+            while (matcher.find()) {
+                final String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+                if (!names.add(name)) {
+                    continue;
+                }
+                final String value = properties.getProperty(name, getProjectValue(name));
+                if (value != null) {
+                    // the location of the project must not change the checksum
+                    result.put(name, Strings.CS.remove(Strings.CS.remove(value, baseDirPath.toString()), rootDir));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gives the value of a {@code project.*} expression. The project version is removed, as it must not change the
+     * checksum.
+     *
+     * @return null if this is not such an expression, or not a simple value
+     */
+    private String getProjectValue(String expression) {
+        if (!Strings.CS.startsWithAny(expression, "project.", "pom.")) {
+            return null;
+        }
+        try {
+            final Object value = ReflectionValueExtractor.evaluate(expression, project);
+            return value instanceof String || value instanceof File
+                    ? Strings.CS.remove(value.toString(), project.getVersion())
+                    : null;
+        } catch (Exception e) {
+            LOGGER.debug("Cannot evaluate {}", expression, e);
+            return null;
+        }
     }
 
     private Path convertToAbsolutePath(Path path) {

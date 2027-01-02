@@ -21,6 +21,8 @@ package org.apache.maven.buildcache;
 import javax.inject.Inject;
 import javax.inject.Named;
 
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.Strings;
 import org.apache.maven.SessionScoped;
+import org.apache.maven.buildcache.checksum.DigestUtils;
 import org.apache.maven.buildcache.xml.CacheConfig;
 import org.apache.maven.lifecycle.internal.builder.BuilderCommon;
 import org.apache.maven.model.Build;
@@ -36,6 +40,7 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
+import org.apache.maven.model.Resource;
 import org.apache.maven.project.MavenProject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,8 +97,27 @@ public class DefaultNormalizedModelProvider implements NormalizedModelProvider {
         Build build = new Build();
         List<Plugin> plugins = prototype.getBuild().getPlugins();
         build.setPlugins(normalizePlugins(plugins));
+        // the default final name contains the version, which must not change the hash
+        build.setFinalName(Strings.CS.replace(protoBuild.getFinalName(), prototype.getVersion(), NORMALIZED_VERSION));
+        Path basedir = projectToNormalize.getBasedir().toPath();
+        // the order matters: when a property is in several filter files, the last one wins
+        build.setFilters(protoBuild.getFilters().stream()
+                .map(it -> DigestUtils.normalize(basedir, Paths.get(it)))
+                .collect(Collectors.toList()));
+        build.setResources(normalizeResources(protoBuild.getResources(), basedir));
+        build.setTestResources(normalizeResources(protoBuild.getTestResources(), basedir));
         resultModel.setBuild(build);
         return resultModel;
+    }
+
+    private static List<Resource> normalizeResources(List<Resource> source, Path basedir) {
+        return source.stream()
+                .map(it -> {
+                    Resource cloned = it.clone();
+                    cloned.setDirectory(DigestUtils.normalize(basedir, Paths.get(it.getDirectory())));
+                    return cloned;
+                })
+                .collect(Collectors.toList());
     }
 
     private List<Dependency> normalizeDependencies(Collection<Dependency> source) {
